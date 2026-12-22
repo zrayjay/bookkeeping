@@ -1,0 +1,52 @@
+import 'package:bookkeeping/core/money/money.dart';
+import 'package:bookkeeping/domain/ledger/entities/category.dart';
+import 'package:bookkeeping/domain/ledger/entities/ledger_enums.dart';
+import 'package:bookkeeping/domain/ledger/entities/ledger_transaction.dart';
+import 'package:bookkeeping/domain/ledger/services/ledger_calculator.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  const calculator = LedgerCalculator();
+  final now = DateTime(2026, 12, 22, 15);
+
+  LedgerTransaction tx({
+    required String id,
+    required TransactionType type,
+    required int fen,
+    required DateTime at,
+  }) {
+    return LedgerTransaction(
+      id: id,
+      type: type,
+      amount: Money.fromFen(fen),
+      occurredAt: at,
+      accountId: 'wechat',
+      categoryId: 'food',
+      merchant: '测试',
+      note: '',
+      source: EntrySource.manual,
+      fingerprint: id,
+      createdAt: at,
+      updatedAt: at,
+    );
+  }
+
+  test('refund reduces expense and transfer is ignored', () {
+    final summary = calculator.summarize(
+      transactions: [
+        tx(id: '1', type: TransactionType.expense, fen: 2000, at: now),
+        tx(id: '2', type: TransactionType.refund, fen: 500, at: now),
+        tx(id: '3', type: TransactionType.income, fen: 8000, at: now),
+        tx(id: '4', type: TransactionType.transfer, fen: 3000, at: now),
+      ],
+      categories: const [
+        Category(id: 'food', name: '餐饮', type: TransactionType.expense, sortOrder: 1),
+      ],
+      now: now,
+    );
+
+    expect(summary.todayExpense.fen, 1500);
+    expect(summary.todayIncome.fen, 8000);
+    expect(summary.todayBalance.fen, 6500);
+  });
+}

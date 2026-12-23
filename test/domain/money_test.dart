@@ -14,4 +14,9 @@ void main() {
     final money = Money.parseYuan('abc');
     expect(money.isFailure, isTrue);
   });
+
+  test('rejects oversized digit strings instead of throwing', () {
+    final money = Money.parseYuan('100010730120261221001481169061');
+    expect(money.isFailure, isTrue);
+  });
 }

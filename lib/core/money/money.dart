@@ -37,10 +37,17 @@ class Money implements Comparable<Money> {
     final negative = normalized.startsWith('-');
     final unsigned = negative ? normalized.substring(1) : normalized;
     final parts = unsigned.split('.');
-    final yuan = int.parse(parts[0]);
-    final fraction = parts.length == 1 ? 0 : int.parse(parts[1].padRight(2, '0'));
-    final fen = yuan * 100 + fraction;
-    return Success(Money.fromFen(negative ? -fen : fen));
+    if (parts[0].length > 8) {
+      return const Failure(AppFailure(FailureCode.invalidAmount, '金额超出范围'));
+    }
+    try {
+      final yuan = int.parse(parts[0]);
+      final fraction = parts.length == 1 ? 0 : int.parse(parts[1].padRight(2, '0'));
+      final fen = yuan * 100 + fraction;
+      return Success(Money.fromFen(negative ? -fen : fen));
+    } on FormatException {
+      return const Failure(AppFailure(FailureCode.invalidAmount, '金额格式不正确'));
+    }
   }
 
   @override

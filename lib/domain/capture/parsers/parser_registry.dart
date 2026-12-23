@@ -12,7 +12,7 @@ class ParserRegistry {
               ChannelBillParser(
                 id: 'wechat',
                 channel: '微信',
-                markers: ['微信', '微信支付', 'WeChat'],
+                markers: ['微信', '微信支付', 'WeChat', '财付通'],
               ),
               ChannelBillParser(
                 id: 'alipay',

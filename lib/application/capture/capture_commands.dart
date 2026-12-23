@@ -1,15 +1,22 @@
 import 'package:uuid/uuid.dart';
 
 import '../../core/error/app_failure.dart';
+import '../../core/logging/app_log.dart';
 import '../../core/result/result.dart';
 import '../../core/time/clock.dart';
 import '../../domain/capture/entities/capture_draft.dart';
 import '../../domain/capture/entities/capture_input.dart';
+import '../../domain/capture/entities/parsed_bill.dart';
+import '../../domain/capture/entities/recognized_text.dart';
 import '../../domain/capture/parsers/parser_registry.dart';
 import '../../domain/capture/policies/posting_policy.dart';
+import '../../domain/capture/ports/bill_model_recognizer.dart';
 import '../../domain/capture/ports/capture_file_store.dart';
+import '../../domain/capture/ports/model_settings_store.dart';
 import '../../domain/capture/ports/text_recognizer.dart';
 import '../../domain/capture/services/categorizer.dart';
+import '../../core/time/local_time.dart';
+import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../../domain/ledger/repositories/ledger_repository.dart';
@@ -37,6 +44,8 @@ class IngestCapture {
     required Clock clock,
     ParserRegistry? parserRegistry,
     PostingPolicy? postingPolicy,
+    ModelSettingsStore? settingsStore,
+    BillModelRecognizer? modelRecognizer,
     this.mode = PostingMode.smart,
     Uuid? uuid,
   })  : _repository = repository,
@@ -45,6 +54,8 @@ class IngestCapture {
         _clock = clock,
         _parserRegistry = parserRegistry ?? ParserRegistry(),
         _postingPolicy = postingPolicy ?? const PostingPolicy(),
+        _settingsStore = settingsStore,
+        _modelRecognizer = modelRecognizer,
         _categorizer = Categorizer(repository),
         _deduper = Deduper(repository),
         _uuid = uuid ?? const Uuid();
@@ -55,6 +66,8 @@ class IngestCapture {
   final Clock _clock;
   final ParserRegistry _parserRegistry;
   final PostingPolicy _postingPolicy;
+  final ModelSettingsStore? _settingsStore;
+  final BillModelRecognizer? _modelRecognizer;
   final Categorizer _categorizer;
   final Deduper _deduper;
   final PostingMode mode;
@@ -63,26 +76,46 @@ class IngestCapture {
   Future<Result<IngestResult>> call(CaptureInput input) async {
     String? tempPath;
     try {
+      await AppLog.info('capture', '开始识别截图');
       tempPath = await _fileStore.persistTempCopy(input.imagePath);
-      final recognized = await _recognizer.recognize(tempPath);
-      if (recognized is Failure) {
-        return Failure(recognized.failure);
-      }
-      final parsed = _parserRegistry.parse(recognized.requireValue, input.capturedAt);
-      if (parsed is Failure) {
+      final parsed = await _recognizeBill(tempPath, input.capturedAt);
+      if (parsed is Failure<ParsedBill>) {
+        await AppLog.warn('capture', parsed.failure.message);
+        final recovered = await _draftFromFailedParse(input, parsed.failure.message);
+        if (recovered != null) {
+          return Success(IngestResult.drafted(recovered));
+        }
         return Failure(parsed.failure);
       }
-      final bill = parsed.requireValue;
+      var bill = parsed.requireValue;
+      if (bill.amount.fen <= 0) {
+        return const Failure(AppFailure(FailureCode.invalidAmount, '金额必须大于 0'));
+      }
+      if (isAfterToday(bill.occurredAt, _clock.now())) {
+        bill = ParsedBill(
+          type: bill.type,
+          amount: bill.amount,
+          merchant: bill.merchant,
+          occurredAt: input.capturedAt,
+          channel: bill.channel,
+          confidence: bill.confidence,
+          rawText: bill.rawText,
+          needsReview: true,
+          reviewReason: '识别日期超过今天，请确认',
+          categoryHint: bill.categoryHint,
+        );
+      }
       final accounts = await _repository.listAccounts();
+      if (accounts.isEmpty) {
+        return const Failure(AppFailure(FailureCode.invalidAccount, '请先添加账户'));
+      }
       final categories = await _repository.listCategories();
-      final account = accounts.firstWhere(
-        (item) => item.name == bill.channel,
-        orElse: () => accounts.first,
-      );
+      final account = resolveChannelAccount(accounts, bill.channel);
       final categoryId = await _categorizer.resolve(
         merchant: bill.merchant,
         type: bill.type,
         categories: categories,
+        categoryHint: bill.categoryHint,
       );
       final exact = await _deduper.isExactDuplicate(input.fingerprint);
       final suspected = await _deduper.findSuspectedDuplicate(
@@ -93,11 +126,12 @@ class IngestCapture {
         bill: bill,
         mode: mode,
         exactDuplicate: exact,
-        suspectedDuplicate: suspected != null,
+        suspectedDuplicate: suspected,
       );
 
       if (!decision.shouldPost) {
         if (exact) {
+          await AppLog.warn('capture', '同一张截图已经记过账');
           return const Failure(AppFailure(FailureCode.duplicateSuspected, '同一张截图已经记过账'));
         }
         final draft = CaptureDraft(
@@ -117,6 +151,7 @@ class IngestCapture {
           createdAt: _clock.now(),
         );
         await _repository.saveDraft(draft);
+        await AppLog.info('capture', '截图已放入待确认', detail: draft.reason);
         return Success(IngestResult.drafted(draft));
       }
 
@@ -136,10 +171,16 @@ class IngestCapture {
         updatedAt: now,
       );
       await _repository.saveTransaction(tx);
+      if (tx.merchant.trim().isNotEmpty && tx.merchant != '未填写商户') {
+        await _repository.rememberCategory(tx.merchant, tx.categoryId);
+      }
+      await AppLog.info('capture', '截图已入账 ${tx.amount.formatYuan()}');
       return Success(IngestResult.posted(tx));
     } on AppFailure catch (failure) {
+      await AppLog.warn('capture', failure.message);
       return Failure(failure);
-    } catch (error) {
+    } catch (error, stack) {
+      await AppLog.error('capture', '截图识别失败', error: error, stackTrace: stack);
       return Failure(AppFailure(FailureCode.captureFailed, '截图识别失败：$error'));
     } finally {
       if (tempPath != null) {
@@ -147,6 +188,90 @@ class IngestCapture {
       }
     }
   }
+
+  Future<Result<ParsedBill>> _recognizeBill(String imagePath, DateTime capturedAt) async {
+    final settings = await _settingsStore?.load();
+    final useModel = settings?.isReady == true && _modelRecognizer != null;
+    RecognizedText? ocrText;
+    final recognized = await _recognizer.recognize(imagePath);
+    if (recognized is Success<RecognizedText>) {
+      ocrText = recognized.value;
+    } else if (!useModel) {
+      return Failure(recognized.failure);
+    }
+
+    if (useModel) {
+      final modelResult = await _modelRecognizer.recognize(
+        imagePath: imagePath,
+        fallbackTime: capturedAt,
+        ocrText: ocrText,
+      );
+      if (modelResult is Success<ParsedBill>) {
+        return modelResult;
+      }
+      if (ocrText != null) {
+        final local = _parserRegistry.parse(ocrText, capturedAt);
+        if (local is Success<ParsedBill>) {
+          return local;
+        }
+      }
+      return modelResult;
+    }
+    return _parserRegistry.parse(ocrText!, capturedAt);
+  }
+
+  Future<CaptureDraft?> _draftFromFailedParse(CaptureInput input, String reason) async {
+    final exact = await _deduper.isExactDuplicate(input.fingerprint);
+    if (exact) return null;
+    final recognized = await _recognizer.recognize(input.imagePath);
+    if (recognized is! Success<RecognizedText>) return null;
+    final local = _parserRegistry.parse(recognized.value, input.capturedAt);
+    if (local is! Success<ParsedBill> || local.value.amount.fen <= 0) return null;
+    final bill = local.value;
+    final accounts = await _repository.listAccounts();
+    final categories = await _repository.listCategories();
+    final account = resolveChannelAccount(accounts, bill.channel);
+    final categoryId = await _categorizer.resolve(
+      merchant: bill.merchant,
+      type: bill.type,
+      categories: categories,
+      categoryHint: bill.categoryHint,
+    );
+    final draft = CaptureDraft(
+      id: _uuid.v4(),
+      type: bill.type,
+      amount: bill.amount,
+      occurredAt: bill.occurredAt,
+      accountId: account.id,
+      categoryId: categoryId,
+      merchant: bill.merchant,
+      note: '来自截图识别',
+      source: EntrySource.screenshot,
+      fingerprint: input.fingerprint,
+      rawText: bill.rawText,
+      reason: reason,
+      status: DraftStatus.pending,
+      createdAt: _clock.now(),
+    );
+    await _repository.saveDraft(draft);
+    return draft;
+  }
+}
+
+Account resolveChannelAccount(List<Account> accounts, String channel) {
+  final normalized = channel.trim();
+  final aliases = <String, List<String>>{
+    '微信': ['wechat', '微信'],
+    '支付宝': ['alipay', '支付宝'],
+    '云闪付': ['unionpay', '云闪付', '银联'],
+  };
+  final keys = aliases[normalized] ?? [normalized];
+  for (final account in accounts) {
+    if (keys.any((key) => account.id == key || account.name.contains(key))) {
+      return account;
+    }
+  }
+  return accounts.first;
 }
 
 class ConfirmDraft {
@@ -157,25 +282,80 @@ class ConfirmDraft {
   final Uuid _uuid;
 
   Future<Result<LedgerTransaction>> call(CaptureDraft draft) async {
+    final current = await _repository.findDraft(draft.id);
+    if (current == null || current.status != DraftStatus.pending) {
+      return const Failure(AppFailure(FailureCode.notFound, '这条待确认已经处理过了'));
+    }
+    final posted = await _repository.findByFingerprint(current.fingerprint);
+    if (posted.isNotEmpty) {
+      await _repository.deleteDraft(current.id);
+      return const Failure(AppFailure(FailureCode.duplicateSuspected, '同一张截图已经记过账'));
+    }
+    if (current.amount.fen <= 0) {
+      return const Failure(AppFailure(FailureCode.invalidAmount, '金额必须大于 0'));
+    }
+    if (current.type == TransactionType.transfer &&
+        (current.counterAccountId == null || current.counterAccountId == current.accountId)) {
+      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入账户'));
+    }
     final now = _clock.now();
     final tx = LedgerTransaction(
       id: _uuid.v4(),
-      type: draft.type,
-      amount: draft.amount,
-      occurredAt: draft.occurredAt,
-      accountId: draft.accountId,
-      categoryId: draft.categoryId,
-      merchant: draft.merchant,
-      note: draft.note,
-      source: draft.source,
-      fingerprint: draft.fingerprint,
+      type: current.type,
+      amount: current.amount,
+      occurredAt: current.occurredAt,
+      accountId: current.accountId,
+      counterAccountId: current.counterAccountId,
+      categoryId: current.categoryId,
+      merchant: current.merchant,
+      note: current.note,
+      source: current.source,
+      fingerprint: current.fingerprint,
       createdAt: now,
       updatedAt: now,
     );
-    await _repository.saveTransaction(tx);
-    await _repository.rememberCategory(draft.merchant, draft.categoryId);
-    await _repository.deleteDraft(draft.id);
+    await _repository.postConfirmedDraft(tx, current.id);
+    if (current.merchant.trim().isNotEmpty && current.merchant != '未填写商户') {
+      await _repository.rememberCategory(current.merchant, current.categoryId);
+    }
+    await AppLog.info('capture', '确认待入账 ${tx.amount.formatYuan()}');
     return Success(tx);
+  }
+}
+
+class UpdateDraft {
+  UpdateDraft(this._repository);
+
+  final LedgerRepository _repository;
+
+  Future<Result<CaptureDraft>> call(CaptureDraft draft) async {
+    final current = await _repository.findDraft(draft.id);
+    if (current == null || current.status != DraftStatus.pending) {
+      return const Failure(AppFailure(FailureCode.notFound, '这条待确认已经处理过了'));
+    }
+    if (draft.amount.fen <= 0) {
+      return const Failure(AppFailure(FailureCode.invalidAmount, '金额必须大于 0'));
+    }
+    if (draft.type == TransactionType.transfer &&
+        draft.counterAccountId != null &&
+        draft.counterAccountId == draft.accountId) {
+      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入账户'));
+    }
+    final accounts = await _repository.listAccounts();
+    if (accounts.every((item) => item.id != draft.accountId)) {
+      return const Failure(AppFailure(FailureCode.invalidAccount, '请选择账户'));
+    }
+    final categories = await _repository.listCategories();
+    final category = categories.where((item) => item.id == draft.categoryId);
+    if (category.isEmpty) {
+      return const Failure(AppFailure(FailureCode.invalidCategory, '请选择分类'));
+    }
+    final expected = draft.type == TransactionType.income ? TransactionType.income : TransactionType.expense;
+    if (draft.type != TransactionType.transfer && category.first.type != expected) {
+      return const Failure(AppFailure(FailureCode.invalidCategory, '分类和收支类型不一致'));
+    }
+    await _repository.saveDraft(draft);
+    return Success(draft);
   }
 }
 
@@ -183,5 +363,8 @@ class DiscardDraft {
   DiscardDraft(this._repository);
   final LedgerRepository _repository;
 
-  Future<void> call(String id) => _repository.deleteDraft(id);
+  Future<void> call(String id) async {
+    await _repository.deleteDraft(id);
+    await AppLog.info('capture', '丢弃待确认账单');
+  }
 }

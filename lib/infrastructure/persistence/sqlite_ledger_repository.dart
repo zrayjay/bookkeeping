@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/money/money.dart';
+import '../../core/time/local_time.dart';
 import '../../domain/capture/entities/capture_draft.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
@@ -13,15 +14,31 @@ class SqliteLedgerRepository implements LedgerRepository {
   SqliteLedgerRepository(this._database);
 
   final AppDatabase _database;
+  Future<void>? _seeding;
 
   @override
-  Future<void> ensureSeeded() async {
+  Future<void> ensureSeeded() {
+    return _seeding ??= _ensureSeeded().whenComplete(() => _seeding = null);
+  }
+
+  Future<void> _ensureSeeded() async {
     final db = await _database.database;
-    final accounts = await db.query('accounts');
-    if (accounts.isNotEmpty) {
-      return;
-    }
-    final batch = db.batch();
+    await db.transaction((txn) async {
+      final accounts = await txn.query('accounts');
+      final categories = await txn.query('categories');
+      if (accounts.isNotEmpty && categories.isNotEmpty) {
+        return;
+      }
+      if (accounts.isEmpty) {
+        await _insertSeedAccounts(txn);
+      }
+      if (categories.isEmpty) {
+        await _insertSeedCategories(txn);
+      }
+    });
+  }
+
+  Future<void> _insertSeedAccounts(Transaction txn) async {
     const seedAccounts = [
       ['wechat', '微信', 1],
       ['alipay', '支付宝', 2],
@@ -29,8 +46,15 @@ class SqliteLedgerRepository implements LedgerRepository {
       ['bank', '银行卡', 4],
     ];
     for (final row in seedAccounts) {
-      batch.insert('accounts', {'id': row[0], 'name': row[1], 'sort_order': row[2]});
+      await txn.insert(
+        'accounts',
+        {'id': row[0], 'name': row[1], 'sort_order': row[2]},
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
     }
+  }
+
+  Future<void> _insertSeedCategories(Transaction txn) async {
     const seedCategories = [
       ['food', '餐饮', 'expense', 1],
       ['transport', '交通', 'expense', 2],
@@ -44,14 +68,17 @@ class SqliteLedgerRepository implements LedgerRepository {
       ['income_other', '其他收入', 'income', 10],
     ];
     for (final row in seedCategories) {
-      batch.insert('categories', {
-        'id': row[0],
-        'name': row[1],
-        'type': row[2],
-        'sort_order': row[3],
-      });
+      await txn.insert(
+        'categories',
+        {
+          'id': row[0],
+          'name': row[1],
+          'type': row[2],
+          'sort_order': row[3],
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
     }
-    await batch.commit(noResult: true);
   }
 
   @override
@@ -67,6 +94,68 @@ class SqliteLedgerRepository implements LedgerRepository {
           ),
         )
         .toList();
+  }
+
+  @override
+  Future<void> saveAccount(Account account) async {
+    final db = await _database.database;
+    await db.insert(
+      'accounts',
+      {
+        'id': account.id,
+        'name': account.name,
+        'sort_order': account.sortOrder,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<void> deleteAccount(String id, {required String replacementId}) async {
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      await txn.update('transactions', {'account_id': replacementId}, where: 'account_id = ?', whereArgs: [id]);
+      await txn.update(
+        'transactions',
+        {'counter_account_id': replacementId},
+        where: 'counter_account_id = ?',
+        whereArgs: [id],
+      );
+      await txn.rawUpdate(
+        '''
+        UPDATE transactions
+        SET counter_account_id = COALESCE((
+          SELECT id FROM accounts
+          WHERE id != transactions.account_id AND id != ?
+          ORDER BY sort_order ASC LIMIT 1
+        ), counter_account_id)
+        WHERE type = 'transfer'
+          AND counter_account_id IS NOT NULL
+          AND counter_account_id = account_id
+        ''',
+        [id],
+      );
+      await txn.update('drafts', {'account_id': replacementId}, where: 'account_id = ?', whereArgs: [id]);
+      await txn.update('drafts', {'counter_account_id': replacementId}, where: 'counter_account_id = ?', whereArgs: [id]);
+      await txn.delete('accounts', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  @override
+  Future<int> countAccountUsage(String accountId) async {
+    final db = await _database.database;
+    final tx = Sqflite.firstIntValue(
+          await db.rawQuery(
+            'SELECT COUNT(*) FROM transactions WHERE account_id = ? OR counter_account_id = ?',
+            [accountId, accountId],
+          ),
+        ) ??
+        0;
+    final drafts = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM drafts WHERE account_id = ?', [accountId]),
+        ) ??
+        0;
+    return tx + drafts;
   }
 
   @override
@@ -86,6 +175,46 @@ class SqliteLedgerRepository implements LedgerRepository {
   }
 
   @override
+  Future<void> saveCategory(Category category) async {
+    final db = await _database.database;
+    await db.insert(
+      'categories',
+      {
+        'id': category.id,
+        'name': category.name,
+        'type': category.type.name,
+        'sort_order': category.sortOrder,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<void> deleteCategory(String id, {required String replacementId}) async {
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      await txn.update('transactions', {'category_id': replacementId}, where: 'category_id = ?', whereArgs: [id]);
+      await txn.update('drafts', {'category_id': replacementId}, where: 'category_id = ?', whereArgs: [id]);
+      await txn.update('merchant_memory', {'category_id': replacementId}, where: 'category_id = ?', whereArgs: [id]);
+      await txn.delete('categories', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  @override
+  Future<int> countCategoryUsage(String categoryId) async {
+    final db = await _database.database;
+    final tx = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM transactions WHERE category_id = ?', [categoryId]),
+        ) ??
+        0;
+    final drafts = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM drafts WHERE category_id = ?', [categoryId]),
+        ) ??
+        0;
+    return tx + drafts;
+  }
+
+  @override
   Future<void> saveTransaction(LedgerTransaction transaction) async {
     final db = await _database.database;
     await db.insert(
@@ -93,6 +222,33 @@ class SqliteLedgerRepository implements LedgerRepository {
       _txToMap(transaction),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  @override
+  Future<void> saveTransactions(List<LedgerTransaction> transactions) async {
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      for (final transaction in transactions) {
+        await txn.insert(
+          'transactions',
+          _txToMap(transaction),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  @override
+  Future<void> postConfirmedDraft(LedgerTransaction transaction, String draftId) async {
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      await txn.insert(
+        'transactions',
+        _txToMap(transaction),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.delete('drafts', where: 'id = ?', whereArgs: [draftId]);
+    });
   }
 
   @override
@@ -134,6 +290,17 @@ class SqliteLedgerRepository implements LedgerRepository {
   }
 
   @override
+  Future<List<CaptureDraft>> findDraftsByFingerprint(String fingerprint) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'drafts',
+      where: 'fingerprint = ? AND status = ?',
+      whereArgs: [fingerprint, DraftStatus.pending.name],
+    );
+    return rows.map(_draftFromMap).toList();
+  }
+
+  @override
   Future<List<LedgerTransaction>> findRecentSimilar({
     required int amountFen,
     required DateTime around,
@@ -153,8 +320,9 @@ class SqliteLedgerRepository implements LedgerRepository {
       'id': draft.id,
       'type': draft.type.name,
       'amount_fen': draft.amount.fen,
-      'occurred_at': draft.occurredAt.toIso8601String(),
+      'occurred_at': storeLocalTime(draft.occurredAt),
       'account_id': draft.accountId,
+      'counter_account_id': draft.counterAccountId,
       'category_id': draft.categoryId,
       'merchant': draft.merchant,
       'note': draft.note,
@@ -163,7 +331,7 @@ class SqliteLedgerRepository implements LedgerRepository {
       'raw_text': draft.rawText,
       'reason': draft.reason,
       'status': draft.status.name,
-      'created_at': draft.createdAt.toIso8601String(),
+      'created_at': storeLocalTime(draft.createdAt),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
@@ -184,6 +352,13 @@ class SqliteLedgerRepository implements LedgerRepository {
       whereArgs: [DraftStatus.pending.name],
       orderBy: 'created_at DESC',
     );
+    return rows.map(_draftFromMap).toList();
+  }
+
+  @override
+  Future<List<CaptureDraft>> listDrafts() async {
+    final db = await _database.database;
+    final rows = await db.query('drafts', orderBy: 'created_at DESC');
     return rows.map(_draftFromMap).toList();
   }
 
@@ -215,12 +390,82 @@ class SqliteLedgerRepository implements LedgerRepository {
     );
   }
 
+  @override
+  Future<Map<String, String>> listMerchantMemory() async {
+    final db = await _database.database;
+    final rows = await db.query('merchant_memory');
+    return {
+      for (final row in rows) row['merchant']! as String: row['category_id']! as String,
+    };
+  }
+
+  @override
+  Future<void> replaceLedger({
+    required List<Account> accounts,
+    required List<Category> categories,
+    required List<LedgerTransaction> transactions,
+    required List<CaptureDraft> drafts,
+    required Map<String, String> merchantMemory,
+  }) async {
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      await txn.delete('transactions');
+      await txn.delete('drafts');
+      await txn.delete('merchant_memory');
+      await txn.delete('categories');
+      await txn.delete('accounts');
+      for (final account in accounts) {
+        await txn.insert('accounts', {
+          'id': account.id,
+          'name': account.name,
+          'sort_order': account.sortOrder,
+        });
+      }
+      for (final category in categories) {
+        await txn.insert('categories', {
+          'id': category.id,
+          'name': category.name,
+          'type': category.type.name,
+          'sort_order': category.sortOrder,
+        });
+      }
+      for (final tx in transactions) {
+        await txn.insert('transactions', _txToMap(tx));
+      }
+      for (final draft in drafts) {
+        await txn.insert('drafts', {
+          'id': draft.id,
+          'type': draft.type.name,
+          'amount_fen': draft.amount.fen,
+          'occurred_at': storeLocalTime(draft.occurredAt),
+          'account_id': draft.accountId,
+          'counter_account_id': draft.counterAccountId,
+          'category_id': draft.categoryId,
+          'merchant': draft.merchant,
+          'note': draft.note,
+          'source': draft.source.name,
+          'fingerprint': draft.fingerprint,
+          'raw_text': draft.rawText,
+          'reason': draft.reason,
+          'status': draft.status.name,
+          'created_at': storeLocalTime(draft.createdAt),
+        });
+      }
+      for (final entry in merchantMemory.entries) {
+        await txn.insert('merchant_memory', {
+          'merchant': entry.key,
+          'category_id': entry.value,
+        });
+      }
+    });
+  }
+
   Map<String, Object?> _txToMap(LedgerTransaction tx) {
     return {
       'id': tx.id,
       'type': tx.type.name,
       'amount_fen': tx.amount.fen,
-      'occurred_at': tx.occurredAt.toIso8601String(),
+      'occurred_at': storeLocalTime(tx.occurredAt),
       'account_id': tx.accountId,
       'counter_account_id': tx.counterAccountId,
       'category_id': tx.categoryId,
@@ -228,8 +473,8 @@ class SqliteLedgerRepository implements LedgerRepository {
       'note': tx.note,
       'source': tx.source.name,
       'fingerprint': tx.fingerprint,
-      'created_at': tx.createdAt.toIso8601String(),
-      'updated_at': tx.updatedAt.toIso8601String(),
+      'created_at': storeLocalTime(tx.createdAt),
+      'updated_at': storeLocalTime(tx.updatedAt),
     };
   }
 
@@ -238,7 +483,7 @@ class SqliteLedgerRepository implements LedgerRepository {
       id: row['id']! as String,
       type: TransactionType.values.byName(row['type']! as String),
       amount: Money.fromFen(row['amount_fen']! as int),
-      occurredAt: DateTime.parse(row['occurred_at']! as String),
+      occurredAt: asLocalTime(DateTime.parse(row['occurred_at']! as String)),
       accountId: row['account_id']! as String,
       counterAccountId: row['counter_account_id'] as String?,
       categoryId: row['category_id']! as String,
@@ -246,8 +491,8 @@ class SqliteLedgerRepository implements LedgerRepository {
       note: row['note']! as String,
       source: EntrySource.values.byName(row['source']! as String),
       fingerprint: row['fingerprint']! as String,
-      createdAt: DateTime.parse(row['created_at']! as String),
-      updatedAt: DateTime.parse(row['updated_at']! as String),
+      createdAt: asLocalTime(DateTime.parse(row['created_at']! as String)),
+      updatedAt: asLocalTime(DateTime.parse(row['updated_at']! as String)),
     );
   }
 
@@ -256,8 +501,9 @@ class SqliteLedgerRepository implements LedgerRepository {
       id: row['id']! as String,
       type: TransactionType.values.byName(row['type']! as String),
       amount: Money.fromFen(row['amount_fen']! as int),
-      occurredAt: DateTime.parse(row['occurred_at']! as String),
+      occurredAt: asLocalTime(DateTime.parse(row['occurred_at']! as String)),
       accountId: row['account_id']! as String,
+      counterAccountId: row['counter_account_id'] as String?,
       categoryId: row['category_id']! as String,
       merchant: row['merchant']! as String,
       note: row['note']! as String,
@@ -266,7 +512,7 @@ class SqliteLedgerRepository implements LedgerRepository {
       rawText: row['raw_text']! as String,
       reason: row['reason']! as String,
       status: DraftStatus.values.byName(row['status']! as String),
-      createdAt: DateTime.parse(row['created_at']! as String),
+      createdAt: asLocalTime(DateTime.parse(row['created_at']! as String)),
     );
   }
 }

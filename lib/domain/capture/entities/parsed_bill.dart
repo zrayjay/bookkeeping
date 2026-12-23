@@ -12,6 +12,7 @@ class ParsedBill {
     required this.rawText,
     this.needsReview = false,
     this.reviewReason,
+    this.categoryHint = '',
   });
 
   final TransactionType type;
@@ -23,4 +24,5 @@ class ParsedBill {
   final String rawText;
   final bool needsReview;
   final String? reviewReason;
+  final String categoryHint;
 }

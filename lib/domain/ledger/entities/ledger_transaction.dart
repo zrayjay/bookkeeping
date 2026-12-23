@@ -37,7 +37,7 @@ class LedgerTransaction {
     Money? amount,
     DateTime? occurredAt,
     String? accountId,
-    String? counterAccountId,
+    Object? counterAccountId = _unset,
     String? categoryId,
     String? merchant,
     String? note,
@@ -49,7 +49,7 @@ class LedgerTransaction {
       amount: amount ?? this.amount,
       occurredAt: occurredAt ?? this.occurredAt,
       accountId: accountId ?? this.accountId,
-      counterAccountId: counterAccountId ?? this.counterAccountId,
+      counterAccountId: identical(counterAccountId, _unset) ? this.counterAccountId : counterAccountId as String?,
       categoryId: categoryId ?? this.categoryId,
       merchant: merchant ?? this.merchant,
       note: note ?? this.note,
@@ -60,3 +60,5 @@ class LedgerTransaction {
     );
   }
 }
+
+const Object _unset = Object();

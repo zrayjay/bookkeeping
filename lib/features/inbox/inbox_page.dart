@@ -1,8 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/theme/app_theme.dart';
+import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/app_widgets.dart';
+import '../../core/money/money.dart';
+import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/capture/entities/capture_draft.dart';
+import '../../domain/ledger/entities/ledger_enums.dart';
 
 class InboxPage extends ConsumerWidget {
   const InboxPage({super.key});
@@ -10,68 +17,299 @@ class InboxPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final drafts = ref.watch(draftsProvider);
-    return drafts.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => Center(child: Text('待确认加载失败：$error')),
-      data: (items) {
-        if (items.isEmpty) {
-          return const Center(child: Text('没有待确认的记录'));
+    return Scaffold(
+      backgroundColor: AppTheme.canvas,
+      appBar: AppBar(title: const Text('待确认')),
+      body: _buildBody(context, ref, drafts),
+    );
+  }
+
+  Widget _buildBody(BuildContext context, WidgetRef ref, AsyncValue<List<CaptureDraft>> drafts) {
+    if (drafts.hasError && !drafts.hasValue) {
+      return AppError(
+        message: '${drafts.error}',
+        onRetry: () => ref.invalidate(draftsProvider),
+      );
+    }
+    if (!drafts.hasValue) {
+      return const SkeletonList();
+    }
+    final items = drafts.requireValue;
+    return RefreshScaffold(
+      onRefresh: () async {
+        ref.invalidate(draftsProvider);
+        try {
+          await ref.read(draftsProvider.future);
+        } catch (_) {
+          rethrow;
         }
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
-          itemCount: items.length,
-          itemBuilder: (context, index) => _DraftCard(draft: items[index]),
-        );
       },
+      child: items.isEmpty
+          ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: const [
+                SizedBox(height: 48),
+                EmptyState(
+                  icon: Icons.inbox_outlined,
+                  title: '没有待确认记录',
+                  message: '识别成功会直接入账；金额或商户不确定时，会出现在这里。',
+                ),
+              ],
+            )
+          : ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (context, index) => _DraftCard(draft: items[index]),
+            ),
     );
   }
 }
 
-class _DraftCard extends ConsumerWidget {
+class _DraftCard extends ConsumerStatefulWidget {
   const _DraftCard({required this.draft});
 
   final CaptureDraft draft;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(draft.merchant, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(draft.amount.formatYuan(), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            Text(draft.reason),
-            const SizedBox(height: 12),
-            Row(
+  ConsumerState<_DraftCard> createState() => _DraftCardState();
+}
+
+class _DraftCardState extends ConsumerState<_DraftCard> {
+  bool _busy = false;
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+      ref.read(ledgerTickProvider.notifier).bump();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _edit() async {
+    final updated = await showAppBottomSheet<CaptureDraft>(
+      context: context,
+      builder: (context) => _DraftEditor(draft: widget.draft),
+    );
+    if (updated == null) return;
+    final result = await ref.read(updateDraftProvider).call(updated);
+    if (result.isFailure) {
+      throw result.failure;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final draft = widget.draft;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(DateFormat('M月d日 HH:mm').format(draft.occurredAt), style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 8),
+          Text(draft.merchant, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(
+            draft.amount.formatYuan(),
+            style: const TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text('${draft.type.label} · ${draft.reason}', style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: AppOverlayButton(
+                  label: '丢弃',
+                  loading: _busy,
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() => ref.read(discardDraftProvider).call(draft.id)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: AppOverlayButton(
+                  label: '修改',
+                  loading: _busy,
+                  onPressed: _busy ? null : () => _run(_edit),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: AppOverlayButton(
+                  label: '确认入账',
+                  filled: true,
+                  loading: _busy,
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() async {
+                            final result = await ref.read(confirmDraftProvider).call(draft);
+                            if (result.isFailure) {
+                              throw result.failure;
+                            }
+                          }),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DraftEditor extends ConsumerStatefulWidget {
+  const _DraftEditor({required this.draft});
+
+  final CaptureDraft draft;
+
+  @override
+  ConsumerState<_DraftEditor> createState() => _DraftEditorState();
+}
+
+class _DraftEditorState extends ConsumerState<_DraftEditor> {
+  late final TextEditingController _amount;
+  late final TextEditingController _merchant;
+  late String _accountId;
+  late String? _counterAccountId;
+  late String _categoryId;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _amount = TextEditingController(text: widget.draft.amount.formatYuan(withSymbol: false));
+    _merchant = TextEditingController(text: widget.draft.merchant == '未填写商户' ? '' : widget.draft.merchant);
+    _accountId = widget.draft.accountId;
+    _counterAccountId = widget.draft.counterAccountId;
+    _categoryId = widget.draft.categoryId;
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _merchant.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final parsed = Money.parseYuan(_amount.text);
+    if (parsed.isFailure) {
+      setState(() => _error = parsed.failure.message);
+      return;
+    }
+    if (parsed.requireValue.fen <= 0) {
+      setState(() => _error = '金额必须大于 0');
+      return;
+    }
+    Navigator.pop(
+      context,
+      widget.draft.copyWith(
+        amount: parsed.requireValue,
+        merchant: _merchant.text.trim().isEmpty ? '未填写商户' : _merchant.text.trim(),
+        accountId: _accountId,
+        counterAccountId: widget.draft.type == TransactionType.transfer ? _counterAccountId : null,
+        categoryId: _categoryId,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accounts = ref.watch(accountsProvider).value ?? [];
+    final categories = (ref.watch(categoriesProvider).value ?? [])
+        .where(
+          (item) => widget.draft.type == TransactionType.income
+              ? item.type == TransactionType.income
+              : item.type == TransactionType.expense,
+        )
+        .toList();
+    return AppSheetScaffold(
+      title: '修改待确认',
+      trailing: AppSheetTextButton(label: '保存', emphasized: true, onPressed: _save),
+      scrollable: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _amount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: '金额', prefixText: '¥  '),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _merchant,
+            decoration: const InputDecoration(labelText: '商户或来源'),
+          ),
+          const SizedBox(height: 16),
+          const Text('账户', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final account in accounts)
+                ChoiceChip(
+                  label: Text(account.name),
+                  selected: _accountId == account.id,
+                  onSelected: (_) => setState(() => _accountId = account.id),
+                ),
+            ],
+          ),
+          if (widget.draft.type == TransactionType.transfer) ...[
+            const SizedBox(height: 16),
+            const Text('转入账户', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () async {
-                      await ref.read(discardDraftProvider).call(draft.id);
-                      ref.read(ledgerTickProvider.notifier).bump();
-                    },
-                    child: const Text('丢弃'),
+                for (final account in accounts)
+                  ChoiceChip(
+                    label: Text(account.name),
+                    selected: _counterAccountId == account.id,
+                    onSelected: (_) => setState(() => _counterAccountId = account.id),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () async {
-                      await ref.read(confirmDraftProvider).call(draft);
-                      ref.read(ledgerTickProvider.notifier).bump();
-                    },
-                    child: const Text('确认入账'),
-                  ),
-                ),
               ],
             ),
           ],
-        ),
+          const SizedBox(height: 16),
+          const Text('分类', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final category in categories)
+                ChoiceChip(
+                  label: Text(category.name),
+                  selected: _categoryId == category.id,
+                  onSelected: (_) => setState(() => _categoryId = category.id),
+                ),
+            ],
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(_error!, style: const TextStyle(color: AppTheme.expense)),
+          ],
+        ],
       ),
     );
   }

@@ -1,4 +1,3 @@
-import '../entities/ledger_transaction.dart';
 import '../repositories/ledger_repository.dart';
 
 class Deduper {
@@ -8,10 +7,12 @@ class Deduper {
 
   Future<bool> isExactDuplicate(String fingerprint) async {
     final existing = await _repository.findByFingerprint(fingerprint);
-    return existing.isNotEmpty;
+    if (existing.isNotEmpty) return true;
+    final drafts = await _repository.findDraftsByFingerprint(fingerprint);
+    return drafts.isNotEmpty;
   }
 
-  Future<LedgerTransaction?> findSuspectedDuplicate({
+  Future<bool> findSuspectedDuplicate({
     required int amountFen,
     required DateTime occurredAt,
   }) async {
@@ -20,9 +21,11 @@ class Deduper {
       around: occurredAt,
       window: const Duration(minutes: 2),
     );
-    if (similar.isEmpty) {
-      return null;
-    }
-    return similar.first;
+    if (similar.isNotEmpty) return true;
+    final drafts = await _repository.listPendingDrafts();
+    return drafts.any((draft) {
+      final delta = draft.occurredAt.difference(occurredAt).abs();
+      return draft.amount.fen == amountFen && delta <= const Duration(minutes: 2);
+    });
   }
 }

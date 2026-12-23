@@ -11,6 +11,14 @@ class LocalCaptureFileStore implements CaptureFileStore {
 
   final Uuid _uuid;
 
+  Future<void> clearLeftovers() async {
+    final dir = await getTemporaryDirectory();
+    final folder = Directory(p.join(dir.path, 'captures'));
+    if (folder.existsSync()) {
+      await folder.delete(recursive: true);
+    }
+  }
+
   @override
   Future<String> persistTempCopy(String sourcePath) async {
     final dir = await getTemporaryDirectory();

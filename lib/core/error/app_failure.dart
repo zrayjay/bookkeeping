@@ -1,12 +1,17 @@
 enum FailureCode {
   invalidAmount,
   invalidEntry,
+  invalidCategory,
+  invalidAccount,
   parseFailed,
   ocrFailed,
   duplicateSuspected,
   notFound,
   storageFailed,
   captureFailed,
+  modelFailed,
+  importFailed,
+  migrationFailed,
 }
 
 class AppFailure implements Exception {

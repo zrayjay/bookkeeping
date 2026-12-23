@@ -1,3 +1,4 @@
+import '../../ledger/entities/ledger_enums.dart';
 import '../entities/parsed_bill.dart';
 
 enum PostingMode { smart, alwaysConfirm, autoPost }
@@ -27,6 +28,9 @@ class PostingPolicy {
     }
     if (bill.needsReview) {
       return PostingDecision.review(bill.reviewReason ?? '识别结果需要确认');
+    }
+    if (bill.type == TransactionType.transfer) {
+      return const PostingDecision.review('这是一笔转账，请确认后再入账');
     }
     if (suspectedDuplicate) {
       return const PostingDecision.review('发现金额和时间接近的已有记录');

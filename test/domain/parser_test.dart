@@ -27,4 +27,41 @@ void main() {
     final result = registry.parse(text, now);
     expect(result.isFailure, isTrue);
   });
+
+  test('parses wechat pay detail with transaction id and signed amount', () {
+    const lines = [
+      '主页',
+      '16:14',
+      '当前状态',
+      '|支付方式',
+      '支付时间',
+      '交易单号',
+      '湛江烧腊',
+      '收款方备注 二维码收款',
+      '交易脹务',
+      '扫二维码付款-给卢国荣',
+      '-17.00',
+      '支付成功',
+      '浦发銀行储蓋卡(5931)',
+      '2026年12月21日19:21:03',
+      '30',
+      '对订单有疑惑',
+      '100010730120261221001481169061',
+      'E发起群收款',
+      '464',
+      '|本服务由财付通提供',
+      '四留言',
+      'O交易详羊惰',
+    ];
+    final result = registry.parse(
+      RecognizedText(fullText: lines.join('\n'), lines: lines),
+      now,
+    );
+    expect(result.isSuccess, isTrue);
+    expect(result.requireValue.amount.fen, 1700);
+    expect(result.requireValue.merchant, '湛江烧腊');
+    expect(result.requireValue.channel, '微信');
+    expect(result.requireValue.type, TransactionType.expense);
+    expect(result.requireValue.occurredAt, DateTime(2026, 12, 21, 19, 21, 3));
+  });
 }

@@ -1,0 +1,133 @@
+import 'package:uuid/uuid.dart';
+
+import '../../core/error/app_failure.dart';
+import '../../core/logging/app_log.dart';
+import '../../core/result/result.dart';
+import '../../domain/ledger/entities/account.dart';
+import '../../domain/ledger/entities/ledger_enums.dart';
+import '../../domain/ledger/repositories/ledger_repository.dart';
+
+class SaveAccount {
+  SaveAccount(this._repository, {Uuid? uuid}) : _uuid = uuid ?? const Uuid();
+
+  final LedgerRepository _repository;
+  final Uuid _uuid;
+
+  Future<Result<Account>> call({
+    String? id,
+    required String name,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      return const Failure(AppFailure(FailureCode.invalidAccount, '请填写账户名称'));
+    }
+    if (trimmed.length > 12) {
+      return const Failure(AppFailure(FailureCode.invalidAccount, '账户名称最多 12 个字'));
+    }
+
+    final accounts = await _repository.listAccounts();
+    final duplicated = accounts.any((item) => item.name == trimmed && item.id != id);
+    if (duplicated) {
+      return const Failure(AppFailure(FailureCode.invalidAccount, '已有同名账户'));
+    }
+
+    if (id == null) {
+      final sortOrder = accounts.isEmpty
+          ? 1
+          : accounts.map((item) => item.sortOrder).reduce((a, b) => a > b ? a : b) + 1;
+      final created = Account(
+        id: 'account_${_uuid.v4()}',
+        name: trimmed,
+        sortOrder: sortOrder,
+      );
+      await _repository.saveAccount(created);
+      await AppLog.info('account', '新增账户 $trimmed');
+      return Success(created);
+    }
+
+    final existing = accounts.where((item) => item.id == id);
+    if (existing.isEmpty) {
+      return const Failure(AppFailure(FailureCode.notFound, '账户不存在'));
+    }
+    final current = existing.first;
+    final updated = Account(
+      id: current.id,
+      name: trimmed,
+      sortOrder: current.sortOrder,
+    );
+    await _repository.saveAccount(updated);
+    await AppLog.info('account', '重命名账户 $trimmed');
+    return Success(updated);
+  }
+}
+
+class DeleteAccount {
+  DeleteAccount(this._repository);
+
+  final LedgerRepository _repository;
+
+  Future<Result<void>> call(String id) async {
+    final accounts = await _repository.listAccounts();
+    final existing = accounts.where((item) => item.id == id);
+    if (existing.isEmpty) {
+      return const Failure(AppFailure(FailureCode.notFound, '账户不存在'));
+    }
+    if (accounts.length <= 1) {
+      return const Failure(AppFailure(FailureCode.invalidAccount, '至少保留一个账户'));
+    }
+    final current = existing.first;
+    if (accounts.length <= 2) {
+      final transactions = await _repository.listTransactions();
+      final drafts = await _repository.listDrafts();
+      final blocked = transactions.any(
+            (tx) =>
+                tx.type == TransactionType.transfer &&
+                (tx.accountId == id || tx.counterAccountId == id),
+          ) ||
+          drafts.any((draft) => draft.counterAccountId == id || (draft.type == TransactionType.transfer && draft.accountId == id));
+      if (blocked) {
+        return const Failure(AppFailure(FailureCode.invalidAccount, '还有转账用到这个账户，请先保留至少两个账户'));
+      }
+    }
+    final replacement = _replacementFor(current, accounts);
+    await _repository.deleteAccount(id, replacementId: replacement.id);
+    await AppLog.info('account', '删除账户 ${current.name}');
+    return const Success(null);
+  }
+
+  Account _replacementFor(Account current, List<Account> accounts) {
+    for (final item in accounts) {
+      if (item.id == 'cash' && item.id != current.id) {
+        return item;
+      }
+    }
+    return accounts.firstWhere((item) => item.id != current.id);
+  }
+}
+
+class ReorderAccounts {
+  ReorderAccounts(this._repository);
+
+  final LedgerRepository _repository;
+
+  Future<Result<void>> call(List<String> orderedIds) async {
+    final accounts = await _repository.listAccounts()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    if (orderedIds.length != accounts.length || orderedIds.toSet().length != orderedIds.length) {
+      return const Failure(AppFailure(FailureCode.invalidAccount, '账户排序无效'));
+    }
+    final byId = {for (final item in accounts) item.id: item};
+    if (orderedIds.any((id) => !byId.containsKey(id))) {
+      return const Failure(AppFailure(FailureCode.invalidAccount, '账户排序无效'));
+    }
+    final slots = accounts.map((item) => item.sortOrder).toList();
+    for (var i = 0; i < orderedIds.length; i++) {
+      final item = byId[orderedIds[i]]!;
+      if (item.sortOrder == slots[i]) continue;
+      await _repository.saveAccount(
+        Account(id: item.id, name: item.name, sortOrder: slots[i]),
+      );
+    }
+    return const Success(null);
+  }
+}

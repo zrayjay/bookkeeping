@@ -14,30 +14,139 @@ class InMemoryLedgerRepository implements LedgerRepository {
 
   @override
   Future<void> ensureSeeded() async {
-    if (_accounts.isNotEmpty) return;
-    _accounts.addAll(const [
-      Account(id: 'wechat', name: '微信', sortOrder: 1),
-      Account(id: 'alipay', name: '支付宝', sortOrder: 2),
-      Account(id: 'cash', name: '现金', sortOrder: 3),
-      Account(id: 'bank', name: '银行卡', sortOrder: 4),
-    ]);
-    _categories.addAll(const [
-      Category(id: 'food', name: '餐饮', type: TransactionType.expense, sortOrder: 1),
-      Category(id: 'transport', name: '交通', type: TransactionType.expense, sortOrder: 2),
-      Category(id: 'other', name: '其他', type: TransactionType.expense, sortOrder: 3),
-      Category(id: 'income_other', name: '其他收入', type: TransactionType.income, sortOrder: 4),
-    ]);
+    if (_accounts.isEmpty) {
+      _accounts.addAll(const [
+        Account(id: 'wechat', name: '微信', sortOrder: 1),
+        Account(id: 'alipay', name: '支付宝', sortOrder: 2),
+        Account(id: 'cash', name: '现金', sortOrder: 3),
+        Account(id: 'bank', name: '银行卡', sortOrder: 4),
+      ]);
+    }
+    if (_categories.isEmpty) {
+      _categories.addAll(const [
+        Category(id: 'food', name: '餐饮', type: TransactionType.expense, sortOrder: 1),
+        Category(id: 'transport', name: '交通', type: TransactionType.expense, sortOrder: 2),
+        Category(id: 'daily', name: '日用', type: TransactionType.expense, sortOrder: 3),
+        Category(id: 'shopping', name: '购物', type: TransactionType.expense, sortOrder: 4),
+        Category(id: 'housing', name: '居住', type: TransactionType.expense, sortOrder: 5),
+        Category(id: 'medical', name: '医疗', type: TransactionType.expense, sortOrder: 6),
+        Category(id: 'fun', name: '娱乐', type: TransactionType.expense, sortOrder: 7),
+        Category(id: 'other', name: '其他', type: TransactionType.expense, sortOrder: 8),
+        Category(id: 'salary', name: '工资', type: TransactionType.income, sortOrder: 9),
+        Category(id: 'income_other', name: '其他收入', type: TransactionType.income, sortOrder: 10),
+      ]);
+    }
   }
 
   @override
-  Future<List<Account>> listAccounts() async => List.of(_accounts);
+  Future<List<Account>> listAccounts() async {
+    final items = List.of(_accounts)..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return items;
+  }
 
   @override
-  Future<List<Category>> listCategories() async => List.of(_categories);
+  Future<void> saveAccount(Account account) async {
+    _accounts.removeWhere((item) => item.id == account.id);
+    _accounts.add(account);
+    _accounts.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+  }
+
+  @override
+  Future<void> deleteAccount(String id, {required String replacementId}) async {
+    _accounts.removeWhere((item) => item.id == id);
+    for (final entry in _transactions.entries.toList()) {
+      var tx = entry.value;
+      if (tx.accountId == id) {
+        tx = tx.copyWith(accountId: replacementId);
+      }
+      if (tx.counterAccountId == id) {
+        tx = tx.copyWith(counterAccountId: replacementId);
+      }
+      if (tx.type == TransactionType.transfer && tx.counterAccountId != null && tx.counterAccountId == tx.accountId) {
+        final other = _accounts.where((item) => item.id != tx.accountId).toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+        if (other.isNotEmpty) {
+          tx = tx.copyWith(counterAccountId: other.first.id);
+        }
+      }
+      _transactions[entry.key] = tx;
+    }
+    for (final entry in _drafts.entries.toList()) {
+      var draft = entry.value;
+      if (draft.accountId == id) {
+        draft = draft.copyWith(accountId: replacementId);
+      }
+      if (draft.counterAccountId == id) {
+        draft = draft.copyWith(counterAccountId: replacementId);
+      }
+      _drafts[entry.key] = draft;
+    }
+  }
+
+  @override
+  Future<int> countAccountUsage(String accountId) async {
+    final tx = _transactions.values
+        .where((item) => item.accountId == accountId || item.counterAccountId == accountId)
+        .length;
+    final drafts = _drafts.values.where((item) => item.accountId == accountId).length;
+    return tx + drafts;
+  }
+
+  @override
+  Future<List<Category>> listCategories() async {
+    final items = List.of(_categories)..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return items;
+  }
+
+  @override
+  Future<void> saveCategory(Category category) async {
+    _categories.removeWhere((item) => item.id == category.id);
+    _categories.add(category);
+  }
+
+  @override
+  Future<void> deleteCategory(String id, {required String replacementId}) async {
+    _categories.removeWhere((item) => item.id == id);
+    for (final entry in _transactions.entries.toList()) {
+      if (entry.value.categoryId == id) {
+        _transactions[entry.key] = entry.value.copyWith(categoryId: replacementId);
+      }
+    }
+    for (final entry in _drafts.entries.toList()) {
+      if (entry.value.categoryId == id) {
+        _drafts[entry.key] = entry.value.copyWith(categoryId: replacementId);
+      }
+    }
+    for (final entry in _memory.entries.toList()) {
+      if (entry.value == id) {
+        _memory[entry.key] = replacementId;
+      }
+    }
+  }
+
+  @override
+  Future<int> countCategoryUsage(String categoryId) async {
+    final tx = _transactions.values.where((item) => item.categoryId == categoryId).length;
+    final drafts = _drafts.values.where((item) => item.categoryId == categoryId).length;
+    return tx + drafts;
+  }
 
   @override
   Future<void> saveTransaction(LedgerTransaction transaction) async {
     _transactions[transaction.id] = transaction;
+  }
+
+  @override
+  Future<void> saveTransactions(List<LedgerTransaction> transactions) async {
+    for (final transaction in transactions) {
+      _transactions[transaction.id] = transaction;
+    }
+  }
+
+  @override
+  Future<void> postConfirmedDraft(LedgerTransaction transaction, String draftId) async {
+    _transactions[transaction.id] = transaction;
+    _drafts.remove(draftId);
   }
 
   @override
@@ -50,7 +159,11 @@ class InMemoryLedgerRepository implements LedgerRepository {
 
   @override
   Future<List<LedgerTransaction>> listTransactions({DateTime? from, DateTime? to}) async {
-    final items = _transactions.values.toList()
+    final items = _transactions.values.where((tx) {
+      if (from != null && tx.occurredAt.isBefore(from)) return false;
+      if (to != null && !tx.occurredAt.isBefore(to)) return false;
+      return true;
+    }).toList()
       ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
     return items;
   }
@@ -58,6 +171,13 @@ class InMemoryLedgerRepository implements LedgerRepository {
   @override
   Future<List<LedgerTransaction>> findByFingerprint(String fingerprint) async {
     return _transactions.values.where((tx) => tx.fingerprint == fingerprint).toList();
+  }
+
+  @override
+  Future<List<CaptureDraft>> findDraftsByFingerprint(String fingerprint) async {
+    return _drafts.values
+        .where((draft) => draft.fingerprint == fingerprint && draft.status == DraftStatus.pending)
+        .toList();
   }
 
   @override
@@ -81,7 +201,15 @@ class InMemoryLedgerRepository implements LedgerRepository {
 
   @override
   Future<List<CaptureDraft>> listPendingDrafts() async {
-    return _drafts.values.where((draft) => draft.status == DraftStatus.pending).toList();
+    final items = _drafts.values.where((draft) => draft.status == DraftStatus.pending).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return items;
+  }
+
+  @override
+  Future<List<CaptureDraft>> listDrafts() async {
+    final items = _drafts.values.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return items;
   }
 
   @override
@@ -95,5 +223,34 @@ class InMemoryLedgerRepository implements LedgerRepository {
   @override
   Future<void> rememberCategory(String merchant, String categoryId) async {
     _memory[merchant] = categoryId;
+  }
+
+  @override
+  Future<Map<String, String>> listMerchantMemory() async => Map.of(_memory);
+
+  @override
+  Future<void> replaceLedger({
+    required List<Account> accounts,
+    required List<Category> categories,
+    required List<LedgerTransaction> transactions,
+    required List<CaptureDraft> drafts,
+    required Map<String, String> merchantMemory,
+  }) async {
+    _accounts
+      ..clear()
+      ..addAll(accounts)
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    _categories
+      ..clear()
+      ..addAll(categories);
+    _transactions
+      ..clear()
+      ..addEntries(transactions.map((item) => MapEntry(item.id, item)));
+    _drafts
+      ..clear()
+      ..addEntries(drafts.map((item) => MapEntry(item.id, item)));
+    _memory
+      ..clear()
+      ..addAll(merchantMemory);
   }
 }

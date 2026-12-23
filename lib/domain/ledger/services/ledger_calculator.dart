@@ -11,11 +11,13 @@ class LedgerCalculator {
     required List<LedgerTransaction> transactions,
     required List<Category> categories,
     required DateTime now,
+    DateTime? selectedMonth,
   }) {
+    final selected = selectedMonth ?? now;
     final todayStart = DateTime(now.year, now.month, now.day);
     final tomorrow = todayStart.add(const Duration(days: 1));
-    final monthStart = DateTime(now.year, now.month);
-    final nextMonth = DateTime(now.year, now.month + 1);
+    final monthStart = DateTime(selected.year, selected.month);
+    final nextMonth = DateTime(selected.year, selected.month + 1);
 
     final today = _sumRange(transactions, todayStart, tomorrow);
     final month = _sumRange(transactions, monthStart, nextMonth);

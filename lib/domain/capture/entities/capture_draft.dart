@@ -17,6 +17,7 @@ class CaptureDraft {
     required this.reason,
     required this.status,
     required this.createdAt,
+    this.counterAccountId,
   });
 
   final String id;
@@ -24,6 +25,7 @@ class CaptureDraft {
   final Money amount;
   final DateTime occurredAt;
   final String accountId;
+  final String? counterAccountId;
   final String categoryId;
   final String merchant;
   final String note;
@@ -39,6 +41,7 @@ class CaptureDraft {
     Money? amount,
     DateTime? occurredAt,
     String? accountId,
+    Object? counterAccountId = _unset,
     String? categoryId,
     String? merchant,
     String? note,
@@ -50,6 +53,7 @@ class CaptureDraft {
       amount: amount ?? this.amount,
       occurredAt: occurredAt ?? this.occurredAt,
       accountId: accountId ?? this.accountId,
+      counterAccountId: identical(counterAccountId, _unset) ? this.counterAccountId : counterAccountId as String?,
       categoryId: categoryId ?? this.categoryId,
       merchant: merchant ?? this.merchant,
       note: note ?? this.note,
@@ -62,3 +66,5 @@ class CaptureDraft {
     );
   }
 }
+
+const Object _unset = Object();

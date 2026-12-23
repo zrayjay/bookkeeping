@@ -16,7 +16,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'bookkeeping.db');
     _db = await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE accounts (
@@ -57,6 +57,7 @@ class AppDatabase {
             amount_fen INTEGER NOT NULL,
             occurred_at TEXT NOT NULL,
             account_id TEXT NOT NULL,
+            counter_account_id TEXT,
             category_id TEXT NOT NULL,
             merchant TEXT NOT NULL,
             note TEXT NOT NULL,
@@ -76,6 +77,13 @@ class AppDatabase {
         ''');
         await db.execute('CREATE INDEX idx_tx_fingerprint ON transactions(fingerprint)');
         await db.execute('CREATE INDEX idx_tx_occurred ON transactions(occurred_at)');
+        await db.execute('CREATE INDEX idx_draft_fingerprint ON drafts(fingerprint)');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('ALTER TABLE drafts ADD COLUMN counter_account_id TEXT');
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_draft_fingerprint ON drafts(fingerprint)');
+        }
       },
     );
     return _db!;

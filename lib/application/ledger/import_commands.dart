@@ -68,6 +68,7 @@ class PreviewLedgerImport {
       fileName: preview.requireValue.fileName,
       sourceLabel: preview.requireValue.sourceLabel,
       rows: rows,
+      notice: preview.requireValue.notice,
     );
     await AppLog.info('import', '预览 ${next.fileName}，可导入 ${next.readyCount} 笔');
     return Success(next);

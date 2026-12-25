@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/app_version.dart';
 import '../../core/error/app_failure.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/result/result.dart';
@@ -37,7 +38,7 @@ class ExportLedgerBackup {
       final backup = LedgerBackup(
         exportedAt: _clock.now(),
         platform: defaultTargetPlatform.name,
-        appVersion: '1.0.0',
+        appVersion: AppVersion.current,
         budgetFen: await _budgetStore.loadMonthlyFen(),
         modelSettings: ModelSettings(
           enabled: settings.enabled,

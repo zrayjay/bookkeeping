@@ -71,7 +71,7 @@ class _MigrationReceivePageState extends State<MigrationReceivePage> {
           padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
           child: Text(
             '对准旧手机上的迁移二维码。两台手机需要连接同一个 Wi-Fi，或由其中一台打开热点。',
-            style: TextStyle(fontSize: 13, color: AppTheme.secondary, height: 1.45),
+            style: TextStyle(fontSize: 12, color: AppTheme.secondary, height: 1.45),
           ),
         ),
         Expanded(
@@ -120,7 +120,7 @@ class _MigrationReceivePageState extends State<MigrationReceivePage> {
       children: [
         const Text(
           '如果无法扫码，可输入旧手机发送页上显示的地址和校验码。',
-          style: TextStyle(fontSize: 13, color: AppTheme.secondary, height: 1.45),
+          style: TextStyle(fontSize: 12, color: AppTheme.secondary, height: 1.45),
         ),
         const SizedBox(height: 12),
         TextField(controller: _host, decoration: const InputDecoration(labelText: '地址')),
@@ -161,14 +161,17 @@ class _MigrationReceivePageState extends State<MigrationReceivePage> {
 
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_handling) return;
-    _handling = true;
     final raw = capture.barcodes
         .map((item) => item.rawValue)
         .whereType<String>()
         .firstWhere((item) => item.isNotEmpty, orElse: () => '');
+    if (raw.isEmpty) return;
     final endpoint = MigrationEndpoint.tryParse(raw);
     if (endpoint == null) {
-      _handling = false;
+      const message = '这不是迁移二维码，请扫描旧手机上的二维码';
+      if (_error != message) {
+        setState(() => _error = message);
+      }
       return;
     }
     await _download(endpoint);

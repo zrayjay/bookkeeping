@@ -16,7 +16,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'bookkeeping.db');
     _db = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE accounts (
@@ -30,7 +30,8 @@ class AppDatabase {
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             type TEXT NOT NULL,
-            sort_order INTEGER NOT NULL
+            sort_order INTEGER NOT NULL,
+            icon_key TEXT NOT NULL DEFAULT ''
           )
         ''');
         await db.execute('''
@@ -83,6 +84,9 @@ class AppDatabase {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE drafts ADD COLUMN counter_account_id TEXT');
           await db.execute('CREATE INDEX IF NOT EXISTS idx_draft_fingerprint ON drafts(fingerprint)');
+        }
+        if (oldVersion < 3) {
+          await db.execute("ALTER TABLE categories ADD COLUMN icon_key TEXT NOT NULL DEFAULT ''");
         }
       },
     );

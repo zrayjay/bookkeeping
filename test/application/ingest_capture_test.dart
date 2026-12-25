@@ -126,4 +126,38 @@ void main() {
     expect(result.requireValue.transaction?.amount.fen, 2082);
     expect(result.requireValue.transaction?.categoryId, 'food');
   });
+
+  test('camera capture posts with camera source and photo wording', () async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    final ingest = IngestCapture(
+      repository: repo,
+      recognizer: _FakeRecognizer(),
+      fileStore: _FakeFileStore(),
+      clock: FixedClock(DateTime(2026, 12, 22, 12)),
+    );
+
+    final first = await ingest.call(
+      CaptureInput(
+        sourceType: CaptureSourceType.camera,
+        imagePath: 'camera.jpg',
+        capturedAt: DateTime(2026, 12, 22, 12),
+        fingerprint: 'camera-shot',
+      ),
+    );
+    expect(first.isSuccess, isTrue);
+    expect(first.requireValue.transaction?.source, EntrySource.camera);
+    expect(first.requireValue.transaction?.note, '来自拍照识别');
+
+    final duplicate = await ingest.call(
+      CaptureInput(
+        sourceType: CaptureSourceType.camera,
+        imagePath: 'camera.jpg',
+        capturedAt: DateTime(2026, 12, 22, 12),
+        fingerprint: 'camera-shot',
+      ),
+    );
+    expect(duplicate.isSuccess, isFalse);
+    expect(duplicate.failure.message, '同一张照片已经记过账');
+  });
 }

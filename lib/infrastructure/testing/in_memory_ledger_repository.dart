@@ -24,16 +24,16 @@ class InMemoryLedgerRepository implements LedgerRepository {
     }
     if (_categories.isEmpty) {
       _categories.addAll(const [
-        Category(id: 'food', name: '餐饮', type: TransactionType.expense, sortOrder: 1),
-        Category(id: 'transport', name: '交通', type: TransactionType.expense, sortOrder: 2),
-        Category(id: 'daily', name: '日用', type: TransactionType.expense, sortOrder: 3),
-        Category(id: 'shopping', name: '购物', type: TransactionType.expense, sortOrder: 4),
-        Category(id: 'housing', name: '居住', type: TransactionType.expense, sortOrder: 5),
-        Category(id: 'medical', name: '医疗', type: TransactionType.expense, sortOrder: 6),
-        Category(id: 'fun', name: '娱乐', type: TransactionType.expense, sortOrder: 7),
-        Category(id: 'other', name: '其他', type: TransactionType.expense, sortOrder: 8),
-        Category(id: 'salary', name: '工资', type: TransactionType.income, sortOrder: 9),
-        Category(id: 'income_other', name: '其他收入', type: TransactionType.income, sortOrder: 10),
+        Category(id: 'food', name: '餐饮', type: TransactionType.expense, sortOrder: 1, iconKey: 'restaurant'),
+        Category(id: 'transport', name: '交通', type: TransactionType.expense, sortOrder: 2, iconKey: 'bus'),
+        Category(id: 'daily', name: '日用', type: TransactionType.expense, sortOrder: 3, iconKey: 'basket'),
+        Category(id: 'shopping', name: '购物', type: TransactionType.expense, sortOrder: 4, iconKey: 'bag'),
+        Category(id: 'housing', name: '居住', type: TransactionType.expense, sortOrder: 5, iconKey: 'home'),
+        Category(id: 'medical', name: '医疗', type: TransactionType.expense, sortOrder: 6, iconKey: 'heart'),
+        Category(id: 'fun', name: '娱乐', type: TransactionType.expense, sortOrder: 7, iconKey: 'game'),
+        Category(id: 'other', name: '其他', type: TransactionType.expense, sortOrder: 8, iconKey: 'receipt'),
+        Category(id: 'salary', name: '工资', type: TransactionType.income, sortOrder: 9, iconKey: 'salary'),
+        Category(id: 'income_other', name: '其他收入', type: TransactionType.income, sortOrder: 10, iconKey: 'south_west'),
       ]);
     }
   }

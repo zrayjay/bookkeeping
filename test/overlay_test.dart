@@ -54,6 +54,38 @@ void main() {
     expect(find.text('${DateTime.now().year + 1}'), findsNothing);
   });
 
+  testWidgets('date picker sheet uses shared overlay and hides future days', (
+    tester,
+  ) async {
+    final today = DateTime.now();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () {
+              showDatePickerSheet(
+                context,
+                current: today,
+                firstDate: DateTime(2020),
+                lastDate: DateTime(today.year, today.month, today.day),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择日期'), findsOneWidget);
+    expect(find.text('确定'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(DatePickerDialog), findsNothing);
+    expect(find.text('${today.day}'), findsWidgets);
+  });
+
   testWidgets('action sheet and dialog adapt to dark theme', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -65,7 +97,11 @@ void main() {
                 context: context,
                 title: '选择年份',
                 items: const [
-                  AppActionSheetItem(value: 2026, label: '2026', selected: true),
+                  AppActionSheetItem(
+                    value: 2026,
+                    label: '2026',
+                    selected: true,
+                  ),
                   AppActionSheetItem(value: 2025, label: '2025'),
                 ],
               );

@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../core/money/money.dart';
 import '../../core/time/local_time.dart';
 import '../../domain/capture/entities/capture_draft.dart';
+import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
@@ -36,6 +37,27 @@ class SqliteLedgerRepository implements LedgerRepository {
         await _insertSeedCategories(txn);
       }
     });
+    await _backfillCategoryIcons(db);
+  }
+
+  Future<void> _backfillCategoryIcons(Database db) async {
+    final rows = await db.query('categories', columns: ['id', 'type', 'icon_key']);
+    for (final row in rows) {
+      final current = '${row['icon_key'] ?? ''}'.trim();
+      if (isKnownCategoryIcon(current)) continue;
+      final type = '${row['type'] ?? ''}';
+      await db.update(
+        'categories',
+        {
+          'icon_key': defaultIconKeyForCategory(
+            '${row['id'] ?? ''}',
+            income: type == TransactionType.income.name,
+          ),
+        },
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
   }
 
   Future<void> _insertSeedAccounts(Transaction txn) async {
@@ -56,16 +78,16 @@ class SqliteLedgerRepository implements LedgerRepository {
 
   Future<void> _insertSeedCategories(Transaction txn) async {
     const seedCategories = [
-      ['food', '餐饮', 'expense', 1],
-      ['transport', '交通', 'expense', 2],
-      ['daily', '日用', 'expense', 3],
-      ['shopping', '购物', 'expense', 4],
-      ['housing', '居住', 'expense', 5],
-      ['medical', '医疗', 'expense', 6],
-      ['fun', '娱乐', 'expense', 7],
-      ['other', '其他', 'expense', 8],
-      ['salary', '工资', 'income', 9],
-      ['income_other', '其他收入', 'income', 10],
+      ['food', '餐饮', 'expense', 1, 'restaurant'],
+      ['transport', '交通', 'expense', 2, 'bus'],
+      ['daily', '日用', 'expense', 3, 'basket'],
+      ['shopping', '购物', 'expense', 4, 'bag'],
+      ['housing', '居住', 'expense', 5, 'home'],
+      ['medical', '医疗', 'expense', 6, 'heart'],
+      ['fun', '娱乐', 'expense', 7, 'game'],
+      ['other', '其他', 'expense', 8, 'receipt'],
+      ['salary', '工资', 'income', 9, 'salary'],
+      ['income_other', '其他收入', 'income', 10, 'south_west'],
     ];
     for (final row in seedCategories) {
       await txn.insert(
@@ -75,6 +97,7 @@ class SqliteLedgerRepository implements LedgerRepository {
           'name': row[1],
           'type': row[2],
           'sort_order': row[3],
+          'icon_key': row[4],
         },
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
@@ -169,6 +192,7 @@ class SqliteLedgerRepository implements LedgerRepository {
             name: row['name']! as String,
             type: TransactionType.values.byName(row['type']! as String),
             sortOrder: row['sort_order']! as int,
+            iconKey: '${row['icon_key'] ?? ''}',
           ),
         )
         .toList();
@@ -184,6 +208,7 @@ class SqliteLedgerRepository implements LedgerRepository {
         'name': category.name,
         'type': category.type.name,
         'sort_order': category.sortOrder,
+        'icon_key': category.iconKey,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -427,6 +452,7 @@ class SqliteLedgerRepository implements LedgerRepository {
           'name': category.name,
           'type': category.type.name,
           'sort_order': category.sortOrder,
+          'icon_key': category.iconKey,
         });
       }
       for (final tx in transactions) {

@@ -1,6 +1,6 @@
 enum TransactionType { expense, income, transfer, refund }
 
-enum EntrySource { manual, screenshot, importFile }
+enum EntrySource { manual, screenshot, camera, importFile }
 
 enum DraftStatus { pending, confirmed, discarded }
 

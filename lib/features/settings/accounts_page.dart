@@ -84,8 +84,8 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
     final usage = await ref.read(ledgerRepositoryProvider).countAccountUsage(account.id);
     if (!mounted) return;
     final message = usage > 0
-        ? '删除后，已有的 $usage 笔记录会改到其他账户。'
-        : '删除后，记账时将不再出现这个账户。';
+        ? '删除后，已有的 $usage 笔记录会改到其他支付方式。'
+        : '删除后，记账时将不再出现这个支付方式。';
     await showAppConfirmDialog(
       context: context,
       title: '删除「${account.name}」？',
@@ -108,10 +108,10 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
     return Scaffold(
       backgroundColor: AppTheme.canvas,
       appBar: AppBar(
-        title: const Text('账户管理'),
+        title: const Text('支付方式'),
         actions: [
           IconButton(
-            tooltip: '新增账户',
+            tooltip: '新增支付方式',
             onPressed: _add,
             icon: const Icon(Icons.add_rounded),
           ),
@@ -122,7 +122,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
           child: AppButton(
-            label: '新增账户',
+            label: '新增支付方式',
             filled: true,
             expand: true,
             icon: Icons.add_rounded,
@@ -282,7 +282,7 @@ class _AccountEditorSheetState extends ConsumerState<AccountEditorSheet> {
   Widget build(BuildContext context) {
     final editing = widget.account != null;
     return AppSheetScaffold(
-      title: editing ? '重命名账户' : '新增账户',
+      title: editing ? '重命名支付方式' : '新增支付方式',
       footer: SizedBox(
         width: double.infinity,
         child: AppButton(
@@ -304,7 +304,7 @@ class _AccountEditorSheetState extends ConsumerState<AccountEditorSheet> {
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _save(),
             decoration: const InputDecoration(
-              labelText: '账户名称',
+              labelText: '支付方式名称',
               hintText: '例如：信用卡、公积金',
               counterText: '',
             ),

@@ -45,17 +45,19 @@ dependencies:
   google_mlkit_text_recognition: ^0.16.0
   crypto: ^3.0.6
   image_picker: ^1.2.2
+  image_picker_android: 0.8.13+17
+  image_picker_platform_interface: ^2.11.1
   http: ^1.2.2
   shared_preferences: ^2.5.3
   flutter_secure_storage: ^9.2.4
   excel: ^4.0.6
+  archive: ^3.6.1
   csv: ^6.0.0
   gbk_codec: ^0.4.0
   file_picker: 8.3.7
   share_plus: 10.1.4
   qr_flutter: ^4.1.0
   mobile_scanner: 7.1.4
-
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -83,6 +85,8 @@ flutter:
     - assets/icons/android/
     - assets/icons/sizes/
     - assets/icons/brand/
+    - assets/icons/ai/
+    - LICENSE
 
   # To add assets to your application, add an assets section, like this:
   # assets:

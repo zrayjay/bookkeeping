@@ -1,4 +1,5 @@
 import '../../ledger/entities/ledger_enums.dart';
+import '../capture_copy.dart';
 import '../entities/parsed_bill.dart';
 
 enum PostingMode { smart, alwaysConfirm, autoPost }
@@ -19,9 +20,10 @@ class PostingPolicy {
     required PostingMode mode,
     required bool exactDuplicate,
     required bool suspectedDuplicate,
+    CaptureSourceType sourceType = CaptureSourceType.gallery,
   }) {
     if (exactDuplicate) {
-      return const PostingDecision.review('同一张截图已经记过账');
+      return PostingDecision.review(captureDuplicateMessage(sourceType));
     }
     if (mode == PostingMode.alwaysConfirm) {
       return const PostingDecision.review('当前设置为每笔都确认');

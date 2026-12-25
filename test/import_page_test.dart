@@ -11,11 +11,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakePicker implements ImportFilePicker {
+  _FakePicker({
+    this.name = 'bill.csv',
+    this.csv = '日期,类型,金额,分类,支付方式,商户\n2026-12-21,支出,16.00,餐饮,微信,面馆\n',
+    this.cancel = false,
+  });
+
+  final String name;
+  final String csv;
+  final bool cancel;
+
   @override
   Future<PickedImportFile?> pick() async {
+    if (cancel) return null;
     return PickedImportFile(
-      name: 'bill.csv',
-      bytes: utf8.encode('日期,类型,金额,分类,账户,商户\n2026-12-21,支出,16.00,餐饮,微信,面馆\n'),
+      name: name,
+      bytes: utf8.encode(csv),
     );
   }
 }
@@ -38,23 +49,250 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Excel 表格怎么填'), findsOneWidget);
+    expect(find.text('选择导入来源'), findsOneWidget);
+    expect(find.text('导入微信账单'), findsOneWidget);
+    expect(find.text('导入支付宝账单'), findsOneWidget);
+    expect(find.text('导入模板账单'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Excel 表格怎么填'), 240);
     expect(find.text('日期'), findsOneWidget);
-    expect(find.text('转入账户'), findsOneWidget);
+    expect(find.text('转入方式'), findsOneWidget);
 
-    await tester.tap(find.text('选择 Excel 或 CSV'));
+    await tester.scrollUntilVisible(find.text('导入模板账单'), -240);
+    await tester.tap(find.text('导入模板账单'));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(find.text('bill.csv'), 240);
     expect(find.text('bill.csv'), findsOneWidget);
     expect(find.text('可导入'), findsWidgets);
     expect(find.textContaining('面馆'), findsOneWidget);
 
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
-    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('导入 1 笔'), 240);
     expect(find.text('导入 1 笔'), findsOneWidget);
 
     await tester.tap(find.text('导入 1 笔'));
     await tester.pumpAndSettle();
     expect(await repo.listTransactions(), hasLength(1));
+  });
+
+  testWidgets('wechat import rejects a template file', (tester) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(_FakePicker()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('导入微信账单'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('这不是微信账单。请选择微信支付导出的 Excel。'), 240);
+    expect(find.text('这不是微信账单。请选择微信支付导出的 Excel。'), findsOneWidget);
+    expect(find.text('导入 1 笔'), findsNothing);
+  });
+
+  testWidgets('wechat and alipay import entries preview official headers', (tester) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(
+            _FakePicker(
+              name: '微信支付账单.csv',
+              csv: '交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态\n2026-12-21 12:30:00,商户消费,瑞幸咖啡,美式,支出,18.00,零钱,支付成功\n',
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入微信账单'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('识别为微信支付账单'), 240);
+    expect(find.text('识别为微信支付账单'), findsOneWidget);
+    expect(find.textContaining('瑞幸咖啡'), findsOneWidget);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(
+            _FakePicker(
+              name: '支付宝交易明细.csv',
+              csv: '交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态\n2026-12-21 12:30:00,餐饮美食,瑞幸咖啡,美式,支出,18.00,余额,交易成功\n',
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('导入支付宝账单'), -240);
+    await tester.tap(find.text('导入支付宝账单'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('识别为支付宝账单'), 240);
+    expect(find.text('识别为支付宝账单'), findsOneWidget);
+  });
+
+  testWidgets('canceling the picker keeps the import page idle', (tester) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(_FakePicker(cancel: true)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入微信账单'));
+    await tester.pumpAndSettle();
+    expect(find.text('导入微信账单'), findsOneWidget);
+    expect(find.text('可导入'), findsNothing);
+    expect(find.textContaining('这不是'), findsNothing);
+  });
+
+  testWidgets('alipay import rejects a wechat file and wechat preview shows incomplete notice', (tester) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(
+            _FakePicker(
+              name: '微信支付账单.csv',
+              csv: '交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态\n2026-12-21 12:30:00,商户消费,瑞幸咖啡,美式,支出,18.00,零钱,支付成功\n',
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入支付宝账单'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('这不是支付宝账单。请选择支付宝导出的 Excel。'), 240);
+    expect(find.text('这不是支付宝账单。请选择支付宝导出的 Excel。'), findsOneWidget);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(
+            _FakePicker(
+              name: '微信支付账单流水文件.csv',
+              csv: '微信支付账单明细\n共3笔记录\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态\n2026-12-21 12:30:00,商户消费,瑞幸咖啡,美式,支出,18.00,零钱,支付成功\n',
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入微信账单'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.textContaining('文件写明 3 笔'), 240);
+    expect(find.textContaining('文件写明 3 笔'), findsOneWidget);
+    expect(find.text('识别为微信支付账单'), findsOneWidget);
+  });
+
+  testWidgets('preview lists every skipped row and can filter by skip count', (tester) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    final lines = <String>['交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态'];
+    for (var i = 0; i < 81; i++) {
+      lines.add('2026-12-21 12:00:00,餐饮美食,商户$i,午饭,支出,1.00,余额,交易成功');
+    }
+    lines.add('2026-12-21 13:00:00,投资理财,余额宝,支付宝转入到余利宝,不计收支,55.00,账户余额,交易成功');
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(
+            _FakePicker(name: '支付宝交易明细.csv', csv: '${lines.join('\n')}\n'),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入支付宝账单'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('支付宝交易明细.csv'), 240);
+    expect(find.textContaining('仅展示前 80 行'), findsNothing);
+    await tester.tap(find.text('跳过'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('商户0'), findsNothing);
+    expect(find.text('内部转入转出，已跳过'), findsOneWidget);
+  });
+
+  testWidgets('preview lists every error row and can filter by error count', (tester) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    final lines = <String>['日期,类型,金额,分类,支付方式,商户'];
+    for (var i = 0; i < 81; i++) {
+      lines.add('2026-12-21,支出,1.00,餐饮,微信,商户$i');
+    }
+    lines.add('2026-12-21,支出,0,餐饮,微信,金额错误');
+    lines.add('不是日期,支出,2.00,餐饮,微信,日期错误');
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(
+            _FakePicker(name: 'errors.csv', csv: '${lines.join('\n')}\n'),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入模板账单'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('errors.csv'), 240);
+    await tester.tap(find.text('错误'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('商户0'), findsNothing);
+    expect(find.textContaining('金额错误'), findsOneWidget);
+    expect(find.textContaining('日期错误'), findsOneWidget);
+    expect(find.text('金额必须大于 0'), findsOneWidget);
+    expect(find.text('日期无法识别'), findsOneWidget);
   });
 }

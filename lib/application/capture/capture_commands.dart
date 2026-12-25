@@ -4,6 +4,7 @@ import '../../core/error/app_failure.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/result/result.dart';
 import '../../core/time/clock.dart';
+import '../../domain/capture/capture_copy.dart';
 import '../../domain/capture/entities/capture_draft.dart';
 import '../../domain/capture/entities/capture_input.dart';
 import '../../domain/capture/entities/parsed_bill.dart';
@@ -76,7 +77,7 @@ class IngestCapture {
   Future<Result<IngestResult>> call(CaptureInput input) async {
     String? tempPath;
     try {
-      await AppLog.info('capture', '开始识别截图');
+      await AppLog.info('capture', '开始识别${captureNoun(input.sourceType)}');
       tempPath = await _fileStore.persistTempCopy(input.imagePath);
       final parsed = await _recognizeBill(tempPath, input.capturedAt);
       if (parsed is Failure<ParsedBill>) {
@@ -107,7 +108,7 @@ class IngestCapture {
       }
       final accounts = await _repository.listAccounts();
       if (accounts.isEmpty) {
-        return const Failure(AppFailure(FailureCode.invalidAccount, '请先添加账户'));
+        return const Failure(AppFailure(FailureCode.invalidAccount, '请先添加支付方式'));
       }
       final categories = await _repository.listCategories();
       final account = resolveChannelAccount(accounts, bill.channel);
@@ -127,12 +128,14 @@ class IngestCapture {
         mode: mode,
         exactDuplicate: exact,
         suspectedDuplicate: suspected,
+        sourceType: input.sourceType,
       );
 
       if (!decision.shouldPost) {
         if (exact) {
-          await AppLog.warn('capture', '同一张截图已经记过账');
-          return const Failure(AppFailure(FailureCode.duplicateSuspected, '同一张截图已经记过账'));
+          final duplicate = captureDuplicateMessage(input.sourceType);
+          await AppLog.warn('capture', duplicate);
+          return Failure(AppFailure(FailureCode.duplicateSuspected, duplicate));
         }
         final draft = CaptureDraft(
           id: _uuid.v4(),
@@ -142,8 +145,8 @@ class IngestCapture {
           accountId: account.id,
           categoryId: categoryId,
           merchant: bill.merchant,
-          note: '来自截图识别',
-          source: EntrySource.screenshot,
+          note: captureNote(input.sourceType),
+          source: captureEntrySource(input.sourceType),
           fingerprint: input.fingerprint,
           rawText: bill.rawText,
           reason: decision.reason ?? '需要确认',
@@ -151,7 +154,7 @@ class IngestCapture {
           createdAt: _clock.now(),
         );
         await _repository.saveDraft(draft);
-        await AppLog.info('capture', '截图已放入待确认', detail: draft.reason);
+        await AppLog.info('capture', '${captureNoun(input.sourceType)}已放入待确认', detail: draft.reason);
         return Success(IngestResult.drafted(draft));
       }
 
@@ -164,8 +167,8 @@ class IngestCapture {
         accountId: account.id,
         categoryId: categoryId,
         merchant: bill.merchant,
-        note: '来自截图识别',
-        source: EntrySource.screenshot,
+        note: captureNote(input.sourceType),
+        source: captureEntrySource(input.sourceType),
         fingerprint: input.fingerprint,
         createdAt: now,
         updatedAt: now,
@@ -174,14 +177,14 @@ class IngestCapture {
       if (tx.merchant.trim().isNotEmpty && tx.merchant != '未填写商户') {
         await _repository.rememberCategory(tx.merchant, tx.categoryId);
       }
-      await AppLog.info('capture', '截图已入账 ${tx.amount.formatYuan()}');
+      await AppLog.info('capture', '${captureNoun(input.sourceType)}已入账 ${tx.amount.formatYuan()}');
       return Success(IngestResult.posted(tx));
     } on AppFailure catch (failure) {
       await AppLog.warn('capture', failure.message);
       return Failure(failure);
     } catch (error, stack) {
-      await AppLog.error('capture', '截图识别失败', error: error, stackTrace: stack);
-      return Failure(AppFailure(FailureCode.captureFailed, '截图识别失败：$error'));
+      await AppLog.error('capture', '${captureNoun(input.sourceType)}识别失败', error: error, stackTrace: stack);
+      return Failure(AppFailure(FailureCode.captureFailed, captureRecognizeFailureMessage(input.sourceType, error)));
     } finally {
       if (tempPath != null) {
         await _fileStore.deleteIfExists(tempPath);
@@ -245,8 +248,8 @@ class IngestCapture {
       accountId: account.id,
       categoryId: categoryId,
       merchant: bill.merchant,
-      note: '来自截图识别',
-      source: EntrySource.screenshot,
+      note: captureNote(input.sourceType),
+      source: captureEntrySource(input.sourceType),
       fingerprint: input.fingerprint,
       rawText: bill.rawText,
       reason: reason,
@@ -289,14 +292,15 @@ class ConfirmDraft {
     final posted = await _repository.findByFingerprint(current.fingerprint);
     if (posted.isNotEmpty) {
       await _repository.deleteDraft(current.id);
-      return const Failure(AppFailure(FailureCode.duplicateSuspected, '同一张截图已经记过账'));
+      final source = current.source == EntrySource.camera ? CaptureSourceType.camera : CaptureSourceType.gallery;
+      return Failure(AppFailure(FailureCode.duplicateSuspected, captureDuplicateMessage(source)));
     }
     if (current.amount.fen <= 0) {
       return const Failure(AppFailure(FailureCode.invalidAmount, '金额必须大于 0'));
     }
     if (current.type == TransactionType.transfer &&
         (current.counterAccountId == null || current.counterAccountId == current.accountId)) {
-      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入账户'));
+      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式'));
     }
     final now = _clock.now();
     final tx = LedgerTransaction(
@@ -339,11 +343,11 @@ class UpdateDraft {
     if (draft.type == TransactionType.transfer &&
         draft.counterAccountId != null &&
         draft.counterAccountId == draft.accountId) {
-      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入账户'));
+      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式'));
     }
     final accounts = await _repository.listAccounts();
     if (accounts.every((item) => item.id != draft.accountId)) {
-      return const Failure(AppFailure(FailureCode.invalidAccount, '请选择账户'));
+      return const Failure(AppFailure(FailureCode.invalidAccount, '请选择支付方式'));
     }
     final categories = await _repository.listCategories();
     final category = categories.where((item) => item.id == draft.categoryId);

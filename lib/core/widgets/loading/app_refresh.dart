@@ -304,7 +304,7 @@ class _RefreshHeader extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: phase == _RefreshPhase.failure ? theme.danger : theme.secondary,
                   ),
@@ -339,14 +339,12 @@ class _RefreshGlyph extends StatelessWidget {
     if (phase == _RefreshPhase.failure) {
       return Icon(Icons.close_rounded, size: 18, color: color);
     }
-    final logo = ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: Image.asset(
-        'assets/icons/sizes/icon-72.png',
-        width: 22,
-        height: 22,
-        filterQuality: FilterQuality.medium,
-      ),
+    final logo = Image.asset(
+      'assets/icons/sizes/icon-72.png',
+      width: 22,
+      height: 22,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
     );
     if (phase == _RefreshPhase.refreshing && !reduceMotion) {
       return RotationTransition(turns: spin, child: logo);

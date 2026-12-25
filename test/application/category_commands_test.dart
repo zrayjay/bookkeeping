@@ -18,6 +18,7 @@ void main() {
     final created = await save.call(name: '宠物', type: TransactionType.expense);
     expect(created.isSuccess, isTrue);
     expect(created.requireValue.name, '宠物');
+    expect(created.requireValue.iconKey, 'game');
 
     final duplicated = await save.call(name: '宠物', type: TransactionType.expense);
     expect(duplicated.isFailure, isTrue);
@@ -33,6 +34,20 @@ void main() {
     expect(renamed.requireValue.name, '吃饭');
     expect(renamed.requireValue.type, TransactionType.expense);
     expect(renamed.requireValue.id, 'food');
+    expect(renamed.requireValue.iconKey, 'restaurant');
+  });
+
+  test('saves the selected category icon', () async {
+    final save = SaveCategory(repo);
+    final created = await save.call(name: '旅行', type: TransactionType.expense, iconKey: 'flight');
+    expect(created.requireValue.iconKey, 'flight');
+    final updated = await save.call(
+      id: created.requireValue.id,
+      name: '旅行',
+      type: TransactionType.expense,
+      iconKey: 'hotel',
+    );
+    expect(updated.requireValue.iconKey, 'hotel');
   });
 
   test('deletes a used category and reassigns records', () async {

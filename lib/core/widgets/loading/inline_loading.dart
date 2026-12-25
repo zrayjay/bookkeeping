@@ -114,7 +114,7 @@ class InlineLoadingLabel extends StatelessWidget {
       children: [
         InlineLoading(size: InlineLoadingSize.small, color: resolved, enabled: enabled),
         const SizedBox(width: 8),
-        Text(label, style: TextStyle(fontSize: 13, color: resolved, fontWeight: FontWeight.w600)),
+        Text(label, style: TextStyle(fontSize: 12, color: resolved, fontWeight: FontWeight.w600)),
       ],
     );
   }

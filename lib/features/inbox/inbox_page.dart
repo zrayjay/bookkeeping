@@ -259,7 +259,7 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
             decoration: const InputDecoration(labelText: '商户或来源'),
           ),
           const SizedBox(height: 16),
-          const Text('账户', style: TextStyle(fontWeight: FontWeight.w700)),
+          const Text('支付方式', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -275,7 +275,7 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
           ),
           if (widget.draft.type == TransactionType.transfer) ...[
             const SizedBox(height: 16),
-            const Text('转入账户', style: TextStyle(fontWeight: FontWeight.w700)),
+            const Text('转入方式', style: TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,

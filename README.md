@@ -55,3 +55,7 @@ flutter config --jdk-dir <JDK 17 路径>
 5. 如需模型识别，到「我的 → 模型识别」选择厂商，填写 API Key，获取并选择模型，再打开开关。
 
 系统截屏仍会保存在手机相册里，这是 Android 系统行为。应用自己不会再存一份长期截图。
+
+## 许可
+
+本项目使用 [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)。允许个人学习、研究和非商业使用，不允许商业使用。完整条款见 [LICENSE](LICENSE)。

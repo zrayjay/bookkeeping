@@ -104,7 +104,7 @@ class _MigrationSendPageState extends ConsumerState<MigrationSendPage> {
                   children: [
                     const Text(
                       '请让另一台手机打开「从另一台手机接收」，扫描下方二维码。两台手机需要连接同一个 Wi-Fi，或由其中一台打开热点。',
-                      style: TextStyle(fontSize: 13, color: AppTheme.secondary, height: 1.45),
+                      style: TextStyle(fontSize: 12, color: AppTheme.secondary, height: 1.45),
                     ),
                     const SizedBox(height: 16),
                     if (_endpoint != null)
@@ -122,7 +122,7 @@ class _MigrationSendPageState extends ConsumerState<MigrationSendPage> {
                       const SizedBox(height: 4),
                       Text(
                         '校验码 ${_endpoint!.token}',
-                        style: const TextStyle(fontSize: 12, color: AppTheme.muted),
+                        style: const TextStyle(fontSize: 11, color: AppTheme.muted),
                       ),
                     ],
                     const SizedBox(height: 12),

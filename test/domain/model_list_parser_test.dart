@@ -22,4 +22,10 @@ void main() {
     expect(vendor.id, 'deepseek');
     expect(vendor.name, 'DeepSeek');
   });
+
+  test('matches zhipu coding plan url', () {
+    final vendor = ModelVendors.match(baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4');
+    expect(vendor.id, 'zhipu_coding');
+    expect(vendor.name, '智谱 Coding');
+  });
 }

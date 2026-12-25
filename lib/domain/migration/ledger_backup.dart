@@ -48,6 +48,7 @@ class BackupPreview {
 
   int get transactionCount => backup.transactions.length;
   int get categoryCount => backup.categories.length;
+  int get accountCount => backup.accounts.length;
   int get draftCount => backup.drafts.length;
 }
 

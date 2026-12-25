@@ -8,6 +8,7 @@ import '../../core/error/app_failure.dart';
 import '../../core/result/result.dart';
 import '../../domain/ledger/import/ledger_import_models.dart';
 import '../../domain/ledger/import/ledger_import_schema.dart';
+import 'xlsx_style_repair.dart';
 
 class SpreadsheetReader {
   const SpreadsheetReader();
@@ -46,7 +47,12 @@ class SpreadsheetReader {
   }
 
   List<List<String>> _readXlsx(List<int> bytes) {
-    final excel = Excel.decodeBytes(bytes);
+    Excel excel;
+    try {
+      excel = Excel.decodeBytes(bytes);
+    } catch (_) {
+      excel = Excel.decodeBytes(repairXlsxStyles(bytes));
+    }
     if (excel.tables.isEmpty) {
       throw const AppFailure(FailureCode.importFailed, 'Excel 里没有工作表');
     }

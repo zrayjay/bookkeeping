@@ -6,15 +6,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../application/capture/capture_batch.dart';
 import '../domain/capture/entities/capture_input.dart';
 import '../domain/ledger/entities/ledger_enums.dart';
+import '../infrastructure/files/camera_capture_cache.dart';
+import '../infrastructure/settings/device_capture_pending_store.dart';
 import '../features/assets/assets_page.dart';
 import '../features/charts/charts_page.dart';
+import '../features/chat/chat_page.dart';
 import '../features/home/home_page.dart';
 import '../features/inbox/inbox_page.dart';
 import '../features/record/record_page.dart';
 import '../features/settings/settings_page.dart';
 import '../core/widgets/loading/loading_overlay.dart';
+import 'camera_pick_error.dart';
 import 'di/providers.dart';
 import 'theme/app_theme.dart';
 import 'widgets/quick_record_sheet.dart';
@@ -33,6 +38,9 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
 
   int _index = 0;
   bool _capturing = false;
+  bool _openingCamera = false;
+  String _captureMessage = '正在识别截图';
+  final _cameraCache = CameraCaptureCache();
   late final AnimationController _menuController;
 
   bool get _menuOpen => _menuController.value > 0;
@@ -45,6 +53,15 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
       duration: const Duration(milliseconds: 250),
       reverseDuration: const Duration(milliseconds: 220),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _recoverLostScreenshots();
+      try {
+        await _cameraCache.deleteEmptyFiles();
+        await _cameraCache.sweepAbandonedCameraFiles();
+      } catch (_) {
+        // 测试环境没有临时目录插件时直接跳过。
+      }
+    });
   }
 
   @override
@@ -53,43 +70,148 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
     super.dispose();
   }
 
+  Future<void> _recoverLostScreenshots() async {
+    if (!Platform.isAndroid || _capturing || !mounted) return;
+    try {
+      final lost = await ImagePicker().retrieveLostData();
+      if (!mounted || lost.isEmpty) return;
+      final files = lost.files;
+      if (files != null && files.isNotEmpty) {
+        await DeviceCapturePendingStore().clearCamera();
+        await _ingestPickedFiles(files);
+        return;
+      }
+      final file = lost.file;
+      if (file == null) return;
+      final pendingCamera = await DeviceCapturePendingStore().takeCamera();
+      if (!pendingCamera || !mounted) return;
+      await _ingestPickedFiles([file], sourceType: CaptureSourceType.camera);
+    } catch (_) {
+      // 测试环境没有选图插件时直接跳过。
+    }
+  }
+
   Future<void> _recognizeScreenshot() async {
+    if (_capturing) return;
     final picker = ImagePicker();
-    final file = await picker.pickImage(source: ImageSource.gallery);
-    if (file == null) {
+    final files = await picker.pickMultiImage(limit: CaptureBatchSummary.maxBatchSize);
+    if (files.isEmpty) {
       return;
     }
-    setState(() => _capturing = true);
+    await _ingestPickedFiles(files);
+  }
+
+  Future<void> _recognizeCamera() async {
+    if (_capturing || _openingCamera) return;
+    _openingCamera = true;
+    final pending = DeviceCapturePendingStore();
+    await pending.markCamera();
     try {
-      final bytes = await File(file.path).readAsBytes();
-      final fingerprint = sha256.convert(bytes).toString();
-      final result = await ref.read(ingestCaptureProvider).call(
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.rear,
+      );
+      if (file == null) {
+        await pending.clearCamera();
+        await _cameraCache.deleteEmptyFiles();
+        return;
+      }
+      await _ingestPickedFiles([file], sourceType: CaptureSourceType.camera);
+      await pending.clearCamera();
+    } catch (error) {
+      await pending.clearCamera();
+      await _cameraCache.deleteEmptyFiles();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(cameraPickErrorMessage(error))));
+    } finally {
+      _openingCamera = false;
+    }
+  }
+
+  Future<void> _ingestPickedFiles(
+    List<XFile> files, {
+    CaptureSourceType sourceType = CaptureSourceType.gallery,
+  }) async {
+    final fromCamera = sourceType == CaptureSourceType.camera;
+    if (_capturing || files.isEmpty) {
+      if (fromCamera) {
+        for (final file in files) {
+          await _cameraCache.deleteIfExists(file.path);
+        }
+      }
+      return;
+    }
+    final progressLabel = fromCamera ? '正在识别照片' : '正在识别截图';
+    final skipped = files.length > CaptureBatchSummary.maxBatchSize
+        ? files.length - CaptureBatchSummary.maxBatchSize
+        : 0;
+    final selected = files.take(CaptureBatchSummary.maxBatchSize).toList();
+    setState(() {
+      _capturing = true;
+      _captureMessage = selected.length == 1 ? progressLabel : '$progressLabel 1/${selected.length}';
+    });
+    try {
+      final inputs = <CaptureInput>[];
+      var unreadable = 0;
+      for (final file in selected) {
+        try {
+          if (fromCamera) {
+            await _cameraCache.waitUntilReady(file.path);
+          }
+          final bytes = await File(file.path).readAsBytes();
+          if (bytes.isEmpty) {
+            unreadable += 1;
+            continue;
+          }
+          inputs.add(
             CaptureInput(
-              sourceType: CaptureSourceType.gallery,
+              sourceType: sourceType,
               imagePath: file.path,
               capturedAt: DateTime.now(),
-              fingerprint: fingerprint,
+              fingerprint: sha256.convert(bytes).toString(),
             ),
+          );
+        } catch (_) {
+          unreadable += 1;
+        }
+      }
+      final summary = await ref.read(ingestCaptureBatchProvider).call(
+            inputs,
+            unreadable: unreadable,
+            skipped: skipped,
+            camera: fromCamera,
+            onProgress: (current, total) {
+              if (!mounted) return;
+              setState(() {
+                _captureMessage = total <= 1 ? progressLabel : '$progressLabel $current/$total';
+              });
+            },
           );
       if (!mounted) return;
       ref.read(ledgerTickProvider.notifier).bump();
-      final message = result.fold(
-        (value) => value.transaction != null
-            ? '已记 ${value.transaction!.amount.formatYuan()} · ${value.transaction!.merchant}'
-            : '已放入待确认：${value.draft!.reason}',
-        (failure) => failure.message,
-      );
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-      if (result.isSuccess && result.requireValue.draft != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(summary.message)));
+      if (summary.hasDrafts) {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const InboxPage()),
         );
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('截图读取失败：$error')));
+      final failLabel = fromCamera ? '拍照识别失败' : '截图识别失败';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$failLabel：$error')));
     } finally {
-      if (mounted) setState(() => _capturing = false);
+      if (fromCamera) {
+        for (final file in selected) {
+          await _cameraCache.deleteIfExists(file.path);
+        }
+        await _cameraCache.deleteEmptyFiles();
+      }
+      if (mounted) {
+        setState(() {
+          _capturing = false;
+          _captureMessage = '正在识别截图';
+        });
+      }
     }
   }
 
@@ -129,14 +251,31 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
   }
 
   Future<void> _chooseCapture() async {
+    if (_capturing) return;
     await _closeMenu();
     if (!mounted) return;
     await _recognizeScreenshot();
   }
 
+  Future<void> _chooseCamera() async {
+    if (_capturing) return;
+    await _closeMenu();
+    if (!mounted) return;
+    await _recognizeCamera();
+  }
+
+  Future<void> _chooseChat() async {
+    await _closeMenu();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ChatPage()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pendingCount = ref.watch(draftsProvider).asData?.value.length ?? 0;
+    final modelReady = ref.watch(modelSettingsProvider).asData?.value.isReady == true;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final tabBarBottom = bottomInset + _tabBarFloat;
     final pages = [
@@ -167,7 +306,7 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
       backgroundColor: AppTheme.canvas,
       body: LoadingOverlay(
         visible: _capturing,
-        message: '正在识别截图',
+        message: _captureMessage,
         child: AnimatedBuilder(
           animation: _menuController,
           builder: (context, _) {
@@ -206,6 +345,8 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
                       animation: _menuController,
                       onRecord: _chooseRecord,
                       onCapture: _chooseCapture,
+                      onCamera: _chooseCamera,
+                      onChat: modelReady ? _chooseChat : null,
                     ),
                   ),
               ],
@@ -236,6 +377,16 @@ class _AppTabBar extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final VoidCallback? onCenterTap;
 
+  int get _selectedSlot {
+    if (menuOpen) return 2;
+    return switch (index) {
+      0 => 0,
+      1 => 1,
+      2 => 3,
+      _ => 4,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
@@ -252,30 +403,61 @@ class _AppTabBar extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(32),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: const Color(0x66FFFFFF),
+              color: const Color(0x73FFFFFF),
               borderRadius: BorderRadius.circular(32),
-              border: Border.all(color: const Color(0x99FFFFFF)),
+              border: Border.all(color: const Color(0xB3FFFFFF)),
             ),
             child: SizedBox(
               height: height,
-              child: Row(
-                children: [
-                  _TabItem(icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, label: '首页', selected: !menuOpen && index == 0, badge: pendingCount, onTap: () => onSelect(0)),
-                  _TabItem(icon: Icons.pie_chart_outline_rounded, selectedIcon: Icons.pie_chart_rounded, label: '分析', selected: !menuOpen && index == 1, onTap: () => onSelect(1)),
-                  _TabItem(
-                    icon: Icons.add_circle_outline,
-                    selectedIcon: Icons.add_circle_rounded,
-                    label: '记账',
-                    selected: menuOpen,
-                    loading: capturing,
-                    onTap: onCenterTap ?? () {},
-                  ),
-                  _TabItem(icon: Icons.account_balance_wallet_outlined, selectedIcon: Icons.account_balance_wallet_rounded, label: '资产', selected: !menuOpen && index == 2, onTap: () => onSelect(2)),
-                  _TabItem(icon: Icons.person_outline_rounded, selectedIcon: Icons.person_rounded, label: '我的', selected: !menuOpen && index == 3, onTap: () => onSelect(3)),
-                ],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final slotWidth = constraints.maxWidth / 5;
+                  return Stack(
+                    children: [
+                      AnimatedPositioned(
+                        duration: const Duration(milliseconds: 320),
+                        curve: Curves.easeOutCubic,
+                        left: _selectedSlot * slotWidth + 7,
+                        top: 7,
+                        width: slotWidth - 14,
+                        height: height - 14,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: const Color(0xCCFFFFFF),
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(color: const Color(0xE6FFFFFF)),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x142F6BFF),
+                                blurRadius: 12,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          _TabItem(icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, label: '首页', selected: !menuOpen && index == 0, badge: pendingCount, onTap: () => onSelect(0)),
+                          _TabItem(icon: Icons.pie_chart_outline_rounded, selectedIcon: Icons.pie_chart_rounded, label: '分析', selected: !menuOpen && index == 1, onTap: () => onSelect(1)),
+                          _TabItem(
+                            icon: Icons.add_circle_outline,
+                            selectedIcon: Icons.add_circle_rounded,
+                            label: '记账',
+                            selected: menuOpen,
+                            loading: capturing,
+                            onTap: onCenterTap ?? () {},
+                          ),
+                          _TabItem(icon: Icons.account_balance_wallet_outlined, selectedIcon: Icons.account_balance_wallet_rounded, label: '资产', selected: !menuOpen && index == 2, onTap: () => onSelect(2)),
+                          _TabItem(icon: Icons.person_outline_rounded, selectedIcon: Icons.person_rounded, label: '我的', selected: !menuOpen && index == 3, onTap: () => onSelect(3)),
+                        ],
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -306,37 +488,52 @@ class _TabItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppTheme.ink : const Color(0xFF8B93A1);
+    final color = selected ? AppTheme.primary : const Color(0xFF8B93A1);
     return Expanded(
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(22),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Badge(
-              isLabelVisible: badge > 0,
-              backgroundColor: AppTheme.expense,
-              label: Text('$badge'),
-              child: loading
-                  ? SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2.2, color: color),
-                    )
-                  : Icon(selected ? selectedIcon : icon, color: color, size: 24),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                height: 1,
-                color: color,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              ),
-            ),
-          ],
+        child: TweenAnimationBuilder<Color?>(
+          tween: ColorTween(end: color),
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          builder: (context, animatedColor, _) {
+            final tint = animatedColor ?? color;
+            return Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AnimatedScale(
+                  scale: selected ? 1.06 : 1,
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  child: Badge(
+                    isLabelVisible: badge > 0,
+                    backgroundColor: AppTheme.expense,
+                    label: Text('$badge'),
+                    child: loading
+                        ? SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(strokeWidth: 2.2, color: tint),
+                          )
+                        : Icon(selected ? selectedIcon : icon, color: tint, size: 24),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  style: TextStyle(
+                    fontSize: 10,
+                    height: 1,
+                    color: tint,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                  child: Text(label),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

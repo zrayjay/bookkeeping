@@ -116,16 +116,16 @@ class AssetsPageSkeleton extends StatelessWidget {
     return PageLoading(
       child: ListView(
         physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 12, 20, 24),
+        padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 16, 20, 24),
         children: [
           const SkeletonBone(width: 72, height: 28, radius: 10),
           const SizedBox(height: 16),
           Container(
-            height: 108,
+            height: 124,
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               color: theme.ink.withValues(alpha: 0.88),
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(22),
             ),
             child: const Column(
               crossAxisAlignment: CrossAxisAlignment.start,

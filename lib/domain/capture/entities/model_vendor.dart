@@ -25,6 +25,11 @@ class ModelVendors {
     ),
     ModelVendor(id: 'moonshot', name: '月之暗面', baseUrl: 'https://api.moonshot.cn/v1'),
     ModelVendor(id: 'zhipu', name: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4'),
+    ModelVendor(
+      id: 'zhipu_coding',
+      name: '智谱 Coding',
+      baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4',
+    ),
     ModelVendor(id: 'siliconflow', name: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1'),
     ModelVendor(
       id: 'doubao',

@@ -12,6 +12,7 @@ enum FailureCode {
   modelFailed,
   importFailed,
   migrationFailed,
+  updateFailed,
 }
 
 class AppFailure implements Exception {

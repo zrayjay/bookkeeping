@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 
 import 'app/app_shell.dart';
 import 'app/theme/app_theme.dart';
@@ -15,6 +18,7 @@ import 'infrastructure/logging/file_app_log_store.dart';
 Future<void> main() async {
   await runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    _enableAndroidPhotoPicker();
     await AppLog.init(FileAppLogStore());
     await LocalCaptureFileStore().clearLeftovers();
     FlutterError.onError = (details) {
@@ -40,6 +44,14 @@ Future<void> main() async {
   }, (error, stack) {
     AppLog.error('zone', error.toString(), error: error, stackTrace: stack);
   });
+}
+
+void _enableAndroidPhotoPicker() {
+  if (kIsWeb) return;
+  final platform = ImagePickerPlatform.instance;
+  if (platform is ImagePickerAndroid) {
+    platform.useAndroidPhotoPicker = true;
+  }
 }
 
 class BookkeepingApp extends StatelessWidget {

@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/theme/category_icon_catalog.dart';
 import '../../app/theme/category_visuals.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../core/widgets/error/app_error.dart';
 import '../../core/widgets/loading/button_loading.dart';
 import '../../core/widgets/loading/skeleton_loading.dart';
+import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 
@@ -67,26 +69,14 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
     setState(() => _draftOrder = null);
   }
 
-  Future<void> _openActions(Category category) async {
-    final action = await showAppActionSheet<String>(
-      context: context,
-      title: category.name,
-      items: const [
-        AppActionSheetItem(value: 'rename', label: '重命名', icon: Icons.edit_rounded),
-        AppActionSheetItem(value: 'delete', label: '删除', icon: Icons.delete_outline_rounded, destructive: true),
-      ],
-    );
-    if (!mounted || action == null) return;
-    switch (action) {
-      case 'rename':
-        final updated = await showCategoryEditor(context: context, type: category.type, category: category);
-        if (updated != null && mounted) {
-          ref.read(ledgerTickProvider.notifier).bump();
-        }
-      case 'delete':
-        await _delete(category);
+  Future<void> _edit(Category category) async {
+    final updated = await showCategoryEditor(context: context, type: category.type, category: category);
+    if (updated != null && mounted) {
+      ref.read(ledgerTickProvider.notifier).bump();
     }
   }
+
+  bool _isCustom(Category category) => category.id.startsWith('custom_');
 
   Future<void> _delete(Category category) async {
     final usage = await ref.read(ledgerRepositoryProvider).countCategoryUsage(category.id);
@@ -114,27 +104,31 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
   Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(categoriesProvider);
     return Scaffold(
-      backgroundColor: AppTheme.canvas,
+      backgroundColor: AppTheme.surface,
       appBar: AppBar(
         title: const Text('分类管理'),
-        actions: [
-          IconButton(
-            tooltip: '新增分类',
-            onPressed: _add,
-            icon: const Icon(Icons.add_rounded),
-          ),
-        ],
+        backgroundColor: AppTheme.surface,
       ),
       body: _buildBody(categoriesAsync),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: AppButton(
-            label: '新增分类',
-            filled: true,
-            expand: true,
-            icon: Icons.add_rounded,
-            onPressed: _add,
+      bottomNavigationBar: Material(
+        color: AppTheme.surface,
+        child: SafeArea(
+          top: false,
+          child: InkWell(
+            onTap: _add,
+            child: const SizedBox(
+              height: 56,
+              child: Center(
+                child: Text(
+                  '+ 添加分类',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primary,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -157,10 +151,10 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
           child: Container(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
-              color: AppTheme.surface,
-              borderRadius: BorderRadius.circular(16),
+              color: AppTheme.chip,
+              borderRadius: BorderRadius.circular(22),
             ),
             child: Row(
               children: [
@@ -184,9 +178,9 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
             ),
           ),
         ),
+        const Divider(height: 1, color: AppTheme.line),
         Expanded(
           child: ReorderableListView.builder(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             buildDefaultDragHandles: false,
             itemCount: sameType.length,
             onReorder: _reorder,
@@ -196,10 +190,9 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
                 builder: (context, child) {
                   final t = Curves.easeOut.transform(animation.value);
                   return Material(
-                    color: Colors.transparent,
+                    color: AppTheme.surface,
                     elevation: 8 * t,
                     shadowColor: const Color(0x33101828),
-                    borderRadius: BorderRadius.circular(20),
                     child: child,
                   );
                 },
@@ -208,57 +201,14 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
             },
             itemBuilder: (context, index) {
               final item = sameType[index];
-              final visual = categoryVisual(item.id);
-              return Padding(
+              return _CategoryManageTile(
                 key: ValueKey(item.id),
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Material(
-                  color: AppTheme.surface,
-                  borderRadius: BorderRadius.circular(20),
-                  child: InkWell(
-                    onTap: () => _openActions(item),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: visual.tint.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Icon(visual.icon, color: visual.tint, size: 20),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          ReorderableDelayedDragStartListener(
-                            index: index,
-                            child: Semantics(
-                              label: '长按拖动排序',
-                              button: true,
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                child: Icon(
-                                  Icons.drag_indicator_rounded,
-                                  color: AppTheme.muted,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                category: item,
+                index: index,
+                custom: _isCustom(item),
+                showDivider: index != sameType.length - 1,
+                onEdit: () => _edit(item),
+                onDelete: () => _delete(item),
               );
             },
           ),
@@ -273,14 +223,15 @@ Future<Category?> showCategoryEditor({
   required TransactionType type,
   Category? category,
 }) {
-  return showAppBottomSheet<Category>(
-    context: context,
-    builder: (context) => CategoryEditorSheet(type: type, category: category),
+  return Navigator.of(context).push<Category>(
+    MaterialPageRoute(
+      builder: (_) => CategoryEditorPage(type: type, category: category),
+    ),
   );
 }
 
-class CategoryEditorSheet extends ConsumerStatefulWidget {
-  const CategoryEditorSheet({
+class CategoryEditorPage extends ConsumerStatefulWidget {
+  const CategoryEditorPage({
     super.key,
     required this.type,
     this.category,
@@ -290,11 +241,12 @@ class CategoryEditorSheet extends ConsumerStatefulWidget {
   final Category? category;
 
   @override
-  ConsumerState<CategoryEditorSheet> createState() => _CategoryEditorSheetState();
+  ConsumerState<CategoryEditorPage> createState() => _CategoryEditorPageState();
 }
 
-class _CategoryEditorSheetState extends ConsumerState<CategoryEditorSheet> {
+class _CategoryEditorPageState extends ConsumerState<CategoryEditorPage> {
   late final TextEditingController _name;
+  late String _iconKey;
   String? _error;
   bool _saving = false;
 
@@ -302,6 +254,12 @@ class _CategoryEditorSheetState extends ConsumerState<CategoryEditorSheet> {
   void initState() {
     super.initState();
     _name = TextEditingController(text: widget.category?.name ?? '');
+    final current = widget.category;
+    _iconKey = current == null
+        ? defaultIconKeyForCategory(null, income: widget.type == TransactionType.income)
+        : (current.iconKey.trim().isEmpty
+            ? defaultIconKeyForCategory(current.id, income: current.type == TransactionType.income)
+            : current.iconKey);
   }
 
   @override
@@ -320,6 +278,7 @@ class _CategoryEditorSheetState extends ConsumerState<CategoryEditorSheet> {
           id: widget.category?.id,
           name: _name.text,
           type: widget.category?.type ?? widget.type,
+          iconKey: _iconKey,
         );
     if (!mounted) return;
     if (result.isFailure) {
@@ -335,31 +294,38 @@ class _CategoryEditorSheetState extends ConsumerState<CategoryEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final editing = widget.category != null;
-    return AppSheetScaffold(
-      title: editing ? '重命名分类' : '新增${widget.type.label}分类',
-      footer: SizedBox(
-        width: double.infinity,
-        child: AppButton(
-          label: editing ? '保存' : '添加',
-          filled: true,
-          expand: true,
-          loading: _saving,
-          onPressed: _saving ? null : _save,
-        ),
+    final selected = categoryIconOption(_iconKey);
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppBar(
+        title: Text(editing ? '编辑分类' : '添加${widget.type.label}分类'),
+        backgroundColor: AppTheme.surface,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         children: [
+          const SizedBox(height: 8),
+          Center(
+            child: Container(
+              width: 84,
+              height: 84,
+              decoration: const BoxDecoration(
+                color: AppTheme.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(selected.icon, color: Colors.white, size: 40),
+            ),
+          ),
+          const SizedBox(height: 20),
           TextField(
             controller: _name,
-            autofocus: true,
+            autofocus: !editing,
             maxLength: 8,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _save(),
             decoration: const InputDecoration(
               labelText: '分类名称',
-              hintText: '例如：宠物、旅行',
+              hintText: '输入分类名称（不超过8个字）',
               counterText: '',
             ),
           ),
@@ -367,6 +333,229 @@ class _CategoryEditorSheetState extends ConsumerState<CategoryEditorSheet> {
             const SizedBox(height: 8),
             Text(_error!, style: const TextStyle(color: AppTheme.expense)),
           ],
+          const SizedBox(height: 8),
+          for (final group in categoryIconGroupsForPicker()) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12, top: 14),
+              child: Center(
+                child: Text(
+                  group.title,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.muted),
+                ),
+              ),
+            ),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: group.icons.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 5,
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 14,
+              ),
+              itemBuilder: (context, index) {
+                final option = group.icons[index];
+                final active = option.key == _iconKey;
+                return Tooltip(
+                  message: option.label,
+                  child: InkWell(
+                    onTap: () {
+                      FocusScope.of(context).unfocus();
+                      setState(() => _iconKey = option.key);
+                    },
+                    customBorder: const CircleBorder(),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      decoration: BoxDecoration(
+                        color: active ? AppTheme.primary : AppTheme.chip,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        option.icon,
+                        color: active ? Colors.white : AppTheme.secondary,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          child: AppButton(
+            label: editing ? '保存' : '添加',
+            filled: true,
+            expand: true,
+            loading: _saving,
+            onPressed: _saving ? null : _save,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryManageTile extends StatefulWidget {
+  const _CategoryManageTile({
+    super.key,
+    required this.category,
+    required this.index,
+    required this.custom,
+    required this.showDivider,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Category category;
+  final int index;
+  final bool custom;
+  final bool showDivider;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  State<_CategoryManageTile> createState() => _CategoryManageTileState();
+}
+
+class _CategoryManageTileState extends State<_CategoryManageTile> {
+  static const _actionWidth = 88.0;
+  double _offset = 0;
+
+  bool get _open => _offset <= -_actionWidth + 0.5;
+
+  void _close() {
+    if (_offset == 0) return;
+    setState(() => _offset = 0);
+  }
+
+  void _handleEdit() {
+    if (_open) {
+      _close();
+      return;
+    }
+    widget.onEdit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visual = categoryVisual(widget.category.id, iconKey: widget.category.iconKey);
+    return ClipRect(
+      child: Stack(
+        children: [
+          if (_offset < 0)
+            Positioned.fill(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: SizedBox(
+                  width: _actionWidth,
+                  child: Material(
+                    color: AppTheme.expense,
+                    child: InkWell(
+                      onTap: () {
+                        _close();
+                        widget.onDelete();
+                      },
+                      child: const Center(
+                        child: Text(
+                          '删除',
+                          style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          GestureDetector(
+            onHorizontalDragUpdate: (details) {
+              setState(() {
+                _offset = (_offset + details.delta.dx).clamp(-_actionWidth, 0);
+              });
+            },
+            onHorizontalDragEnd: (details) {
+              final shouldOpen = _offset < -_actionWidth / 2 || (details.primaryVelocity ?? 0) < -240;
+              setState(() => _offset = shouldOpen ? -_actionWidth : 0);
+            },
+            child: Transform.translate(
+              offset: Offset(_offset, 0),
+              child: Material(
+                color: AppTheme.surface,
+                child: InkWell(
+                  onTap: _handleEdit,
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 10, 4, 10),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              tooltip: '删除分类',
+                              onPressed: widget.onDelete,
+                              visualDensity: VisualDensity.compact,
+                              icon: Container(
+                                width: 22,
+                                height: 22,
+                                decoration: const BoxDecoration(
+                                  color: AppTheme.expense,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.remove, color: Colors.white, size: 16),
+                              ),
+                            ),
+                            Icon(visual.icon, color: visual.tint, size: 24),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: widget.category.name,
+                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppTheme.ink),
+                                    ),
+                                    if (widget.custom)
+                                      const TextSpan(
+                                        text: '（自定义）',
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppTheme.muted),
+                                      ),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (widget.custom)
+                              IconButton(
+                                tooltip: '编辑分类',
+                                onPressed: _handleEdit,
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.settings_outlined, color: AppTheme.muted, size: 20),
+                              ),
+                            ReorderableDelayedDragStartListener(
+                              index: widget.index,
+                              child: Semantics(
+                                label: '长按拖动排序',
+                                button: true,
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                  child: Icon(Icons.drag_handle_rounded, color: AppTheme.muted),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (widget.showDivider)
+                        const Divider(height: 1, indent: 56, color: AppTheme.line),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -387,11 +576,11 @@ class _TypeTab extends StatelessWidget {
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          height: 42,
+          height: 40,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected ? AppTheme.primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(18),
           ),
           child: Text(
             label,

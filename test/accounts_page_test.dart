@@ -24,7 +24,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('微信'), findsOneWidget);
-    await tester.tap(find.text('新增账户'));
+    await tester.tap(find.text('新增支付方式'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '信用卡');
     await tester.tap(find.text('添加'));

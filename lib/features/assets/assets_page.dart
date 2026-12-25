@@ -54,10 +54,14 @@ class AssetsPage extends ConsumerWidget {
         final balances = const AssetCalculator().balances(accounts: accountItems, transactions: txItems);
         final total = const AssetCalculator().total(balances);
         final budgetRatio = budgetFen <= 0 ? 0.0 : (expense.fen / budgetFen).clamp(0.0, 1.0);
+        final remainingFen = budgetFen - expense.fen;
+        final overspent = budgetFen > 0 && expense.fen > budgetFen;
 
         return ColoredBox(
           color: AppTheme.canvas,
-          child: RefreshScaffold(
+          child: SafeArea(
+            bottom: false,
+            child: RefreshScaffold(
             onRefresh: () async {
               ref.invalidate(accountsProvider);
               ref.invalidate(transactionsProvider);
@@ -74,144 +78,83 @@ class AssetsPage extends ConsumerWidget {
               }
             },
             child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 12, 20, MediaQuery.paddingOf(context).bottom + 108),
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text('资产', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(builder: (_) => const AccountsPage()),
-                      );
-                    },
-                    child: const Text('管理账户'),
-                  ),
-                ],
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                MediaQuery.paddingOf(context).bottom + 124,
               ),
-              const SizedBox(height: 6),
-              const Text('按已记账流水估算各账户结余', style: TextStyle(color: AppTheme.secondary)),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: AppTheme.ink,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    const Text('净资产', style: TextStyle(color: Color(0xCCFFFFFF))),
-                    const SizedBox(height: 6),
-                    Text(
-                      total.formatYuan(withSymbol: false),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 36,
-                        fontWeight: FontWeight.w800,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                    const Expanded(
+                      child: Text(
+                        '资产',
+                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppTheme.ink),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => const AccountsPage()),
+                        );
+                      },
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.primary,
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                        minimumSize: const Size(44, 44),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('管理支付方式', style: TextStyle(fontWeight: FontWeight.w600)),
+                          SizedBox(width: 2),
+                          Icon(Icons.chevron_right_rounded, size: 18),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 14),
-              ...balances.map((item) {
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surface,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: AppTheme.primarySoft,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Icon(Icons.account_balance_wallet_rounded, color: AppTheme.primary, size: 20),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(child: Text(item.account.name, style: const TextStyle(fontWeight: FontWeight.w700))),
-                      Text(
-                        item.balance.formatYuan(withSymbol: false),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: item.balance.fen < 0 ? AppTheme.expense : AppTheme.ink,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppTheme.surface,
-                  borderRadius: BorderRadius.circular(20),
+                const SizedBox(height: 6),
+                const Text(
+                  '按已记账流水估算各支付方式结余',
+                  style: TextStyle(color: AppTheme.muted, fontSize: 12, height: 1.4),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Text('本月预算', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                        const Spacer(),
-                        TextButton(
-                          onPressed: () => _editBudget(context, budgetFen),
-                          child: Text(budgetFen > 0 ? '调整' : '设置'),
-                        ),
-                      ],
-                    ),
-                    if (budgetFen <= 0)
-                      const Text('设一个月度预算，首页会显示还能花多少。', style: TextStyle(color: AppTheme.secondary))
-                    else ...[
-                      Text(
-                        '已用 ${expense.formatYuan(withSymbol: false)} / ${Money.fromFen(budgetFen).formatYuan(withSymbol: false)}',
-                        style: const TextStyle(color: AppTheme.secondary),
-                      ),
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          value: budgetRatio,
-                          minHeight: 8,
-                          backgroundColor: AppTheme.chip,
-                          color: budgetRatio >= 1 ? AppTheme.expense : AppTheme.primary,
-                        ),
-                      ),
-                    ],
-                  ],
+                const SizedBox(height: 18),
+                _NetAssetCard(total: total),
+                const SizedBox(height: 16),
+                if (balances.isEmpty)
+                  const _EmptyAccountsCard()
+                else
+                  ...balances.map((item) => _AccountBalanceCard(item: item)),
+                const SizedBox(height: 6),
+                _BudgetCard(
+                  budgetFen: budgetFen,
+                  expense: expense,
+                  remainingFen: remainingFen,
+                  ratio: budgetRatio,
+                  overspent: overspent,
+                  onEdit: () => _editBudget(context, budgetFen),
                 ),
-              ),
-              const SizedBox(height: 12),
-              AppButton(
-                label: '查看年度账单',
-                outlined: true,
-                expand: true,
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => BillsPage(
-                        onOpenMonth: (month) {
-                          Navigator.of(context).pop();
-                          onOpenMonth?.call(month);
-                        },
+                const SizedBox(height: 14),
+                _AnnualBillsEntry(
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => BillsPage(
+                          onOpenMonth: (month) {
+                            Navigator.of(context).pop();
+                            onOpenMonth?.call(month);
+                          },
+                        ),
                       ),
-                    ),
-                  );
-                },
-              ),
-            ],
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
           ),
         );
@@ -222,6 +165,348 @@ class AssetsPage extends ConsumerWidget {
       context: context,
       builder: (context) => _BudgetSheet(currentFen: currentFen),
     );
+  }
+}
+
+const _negativeAmount = Color(0xFFE87868);
+const _netAssetSurface = Color(0xFF111B2B);
+
+class _NetAssetCard extends StatelessWidget {
+  const _NetAssetCard({required this.total});
+
+  final Money total;
+
+  @override
+  Widget build(BuildContext context) {
+    final negative = total.fen < 0;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+      decoration: BoxDecoration(
+        color: _netAssetSurface,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '净资产',
+            style: TextStyle(color: Color(0xB3FFFFFF), fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                total.formatYuan(withSymbol: false),
+                maxLines: 1,
+                style: TextStyle(
+                  color: negative ? _negativeAmount : Colors.white,
+                  fontSize: 36,
+                  fontWeight: FontWeight.w800,
+                  height: 1.05,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '当前所有支付账户余额合计',
+            style: TextStyle(color: Color(0x99FFFFFF), fontSize: 11, height: 1.4),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountBalanceCard extends StatelessWidget {
+  const _AccountBalanceCard({required this.item});
+
+  final AccountBalance item;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: AppTheme.primarySoft,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(_accountIcon(item.account.id), color: AppTheme.primary, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              item.account.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.ink),
+            ),
+          ),
+          const SizedBox(width: 12),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 148),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                item.balance.formatYuan(withSymbol: false),
+                maxLines: 1,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                  color: _balanceColor(item.balance.fen),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyAccountsCard extends StatelessWidget {
+  const _EmptyAccountsCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: const Text(
+        '还没有支付方式，先去添加一个。',
+        style: TextStyle(color: AppTheme.muted),
+      ),
+    );
+  }
+}
+
+class _BudgetCard extends StatelessWidget {
+  const _BudgetCard({
+    required this.budgetFen,
+    required this.expense,
+    required this.remainingFen,
+    required this.ratio,
+    required this.overspent,
+    required this.onEdit,
+  });
+
+  final int budgetFen;
+  final Money expense;
+  final int remainingFen;
+  final double ratio;
+  final bool overspent;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 12, 16),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '本月预算',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.ink),
+                ),
+              ),
+              TextButton(
+                onPressed: onEdit,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.primary,
+                  minimumSize: const Size(44, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                child: Text(budgetFen > 0 ? '调整' : '设置'),
+              ),
+            ],
+          ),
+          if (budgetFen <= 0)
+            const Padding(
+              padding: EdgeInsets.only(right: 4, bottom: 2),
+              child: Text(
+                '设一个月度预算，首页会显示还能花多少。',
+                style: TextStyle(color: AppTheme.muted, height: 1.4),
+              ),
+            )
+          else ...[
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('已使用', style: TextStyle(color: AppTheme.muted, fontSize: 11)),
+                        const SizedBox(height: 4),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            expense.formatYuan(withSymbol: false),
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: overspent ? _negativeAmount : AppTheme.ink,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Text('预算总额', style: TextStyle(color: AppTheme.muted, fontSize: 11)),
+                      const SizedBox(height: 4),
+                      Text(
+                        Money.fromFen(budgetFen).formatYuan(withSymbol: false),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.secondary,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  value: ratio,
+                  minHeight: 8,
+                  backgroundColor: AppTheme.chip,
+                  color: overspent ? _negativeAmount : AppTheme.primary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              overspent
+                  ? '已超支 ${Money.fromFen(-remainingFen).formatYuan(withSymbol: false)}'
+                  : '剩余预算 ${Money.fromFen(remainingFen).formatYuan(withSymbol: false)}',
+              style: TextStyle(
+                color: overspent ? _negativeAmount : AppTheme.muted,
+                fontSize: 11,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AnnualBillsEntry extends StatelessWidget {
+  const _AnnualBillsEntry({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppTheme.surface,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: const Padding(
+          padding: EdgeInsets.fromLTRB(14, 14, 12, 14),
+          child: Row(
+            children: [
+              _SoftIcon(icon: Icons.calendar_month_rounded),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '查看年度账单',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.ink),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SoftIcon extends StatelessWidget {
+  const _SoftIcon({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: AppTheme.primarySoft,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Icon(icon, color: AppTheme.primary, size: 20),
+    );
+  }
+}
+
+Color _balanceColor(int fen) {
+  if (fen < 0) return _negativeAmount;
+  if (fen == 0) return AppTheme.muted;
+  return AppTheme.ink;
+}
+
+IconData _accountIcon(String accountId) {
+  switch (accountId) {
+    case 'wechat':
+      return Icons.chat_rounded;
+    case 'alipay':
+      return Icons.account_balance_wallet_rounded;
+    case 'cash':
+      return Icons.payments_rounded;
+    case 'bank':
+      return Icons.account_balance_rounded;
+    default:
+      return Icons.account_balance_wallet_rounded;
   }
 }
 

@@ -42,7 +42,7 @@ class AppError extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, height: 1.4, color: theme.secondary),
+              style: TextStyle(fontSize: 11, height: 1.4, color: theme.secondary),
             ),
             if (onRetry != null) ...[
               const SizedBox(height: 16),

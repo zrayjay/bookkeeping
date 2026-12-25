@@ -8,6 +8,7 @@ import '../../core/result/result.dart';
 import '../../core/time/local_time.dart';
 import '../../domain/capture/entities/capture_draft.dart';
 import '../../domain/capture/entities/model_settings.dart';
+import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
@@ -31,7 +32,7 @@ class LedgerBackupCodec {
       return const Failure(AppFailure(FailureCode.migrationFailed, '备份文件超过 20 MB'));
     }
     try {
-      final decoded = jsonDecode(utf8.decode(bytes));
+      final decoded = jsonDecode(utf8.decode(_stripBom(bytes)));
       if (decoded is! Map) {
         return const Failure(AppFailure(FailureCode.migrationFailed, '这不是有效的记账备份'));
       }
@@ -48,12 +49,11 @@ class LedgerBackupCodec {
       }
       final checksum = json['checksum'];
       final payload = Map<String, Object?>.from(json)..remove('checksum');
-      final backup = _fromPayload(payload);
-      final expected = sha256.convert(utf8.encode(jsonEncode(_payload(backup)))).toString();
+      final expected = sha256.convert(utf8.encode(jsonEncode(payload))).toString();
       if (checksum != expected) {
         return const Failure(AppFailure(FailureCode.migrationFailed, '备份文件已损坏，请重新导出'));
       }
-      return Success(backup);
+      return Success(_fromPayload(payload));
     } on AppFailure catch (failure) {
       return Failure(failure);
     } catch (_) {
@@ -65,7 +65,7 @@ class LedgerBackupCodec {
     return {
       'format': BackupLimits.format,
       'version': BackupLimits.version,
-      'exportedAt': backup.exportedAt.toIso8601String(),
+      'exportedAt': storeLocalTime(backup.exportedAt),
       'platform': backup.platform,
       'appVersion': backup.appVersion,
       'budgetFen': backup.budgetFen,
@@ -86,6 +86,7 @@ class LedgerBackupCodec {
             'name': item.name,
             'type': item.type.name,
             'sortOrder': item.sortOrder,
+            'iconKey': _normalizedIconKey(item),
           },
       ],
       'transactions': [
@@ -99,43 +100,75 @@ class LedgerBackupCodec {
   }
 
   LedgerBackup _fromPayload(Map<String, Object?> json) {
-    final accounts = _mapList(json['accounts']).map(_accountFromJson).toList();
-    final categories = _mapList(json['categories']).map(_categoryFromJson).toList();
-    final transactions = _mapList(json['transactions']).map(_txFromJson).toList();
-    final drafts = _mapList(json['drafts']).map(_draftFromJson).toList();
+    final accounts = _mapList(json['accounts'], '支付方式').map(_accountFromJson).toList();
+    final categories = _mapList(json['categories'], '分类').map(_categoryFromJson).toList();
+    final transactions = _mapList(json['transactions'], '账单').map(_txFromJson).toList();
+    final drafts = _mapList(json['drafts'], '待确认账单').map(_draftFromJson).toList();
     if (accounts.isEmpty || categories.isEmpty) {
-      throw const AppFailure(FailureCode.migrationFailed, '备份里缺少账户或分类');
+      throw const AppFailure(FailureCode.migrationFailed, '备份里缺少支付方式或分类');
     }
     if (accounts.any((item) => item.id.trim().isEmpty || item.name.trim().isEmpty) ||
         categories.any((item) => item.id.trim().isEmpty || item.name.trim().isEmpty)) {
-      throw const AppFailure(FailureCode.migrationFailed, '备份里有空的账户或分类');
+      throw const AppFailure(FailureCode.migrationFailed, '备份里有空的支付方式或分类');
+    }
+    if (categories.any((item) => item.name.trim().length > 8)) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里有超过 8 个字的分类');
+    }
+    if (!categories.any((item) => item.type == TransactionType.expense) ||
+        !categories.any((item) => item.type == TransactionType.income)) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里需要同时包含支出和收入分类');
     }
     final accountIds = accounts.map((item) => item.id).toSet();
     final categoryIds = categories.map((item) => item.id).toSet();
     if (accountIds.length != accounts.length || categoryIds.length != categories.length) {
-      throw const AppFailure(FailureCode.migrationFailed, '备份里有重复的账户或分类');
+      throw const AppFailure(FailureCode.migrationFailed, '备份里有重复的支付方式或分类');
     }
+    final categoryNames = <String>{};
+    for (final category in categories) {
+      if (!categoryNames.add('${category.type.name}:${category.name.trim()}')) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里有重复的分类名称');
+      }
+    }
+    final transactionIds = <String>{};
     for (final tx in transactions) {
       if (tx.id.trim().isEmpty || tx.amount.fen <= 0) {
         throw const AppFailure(FailureCode.migrationFailed, '备份里有无效账单');
       }
-      if (!accountIds.contains(tx.accountId) || !categoryIds.contains(tx.categoryId)) {
-        throw const AppFailure(FailureCode.migrationFailed, '备份里有账单引用了不存在的账户或分类');
+      if (!transactionIds.add(tx.id)) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里有重复账单');
       }
-      if (tx.type == TransactionType.transfer &&
-          (tx.counterAccountId == null ||
-              tx.counterAccountId == tx.accountId ||
-              !accountIds.contains(tx.counterAccountId))) {
-        throw const AppFailure(FailureCode.migrationFailed, '备份里有无效转账');
-      }
+      _validateRefs(
+        accountIds: accountIds,
+        categoryIds: categoryIds,
+        accountId: tx.accountId,
+        counterAccountId: tx.counterAccountId,
+        categoryId: tx.categoryId,
+        type: tx.type,
+        missingMessage: '备份里有账单引用了不存在的支付方式或分类',
+        transferMessage: '备份里有无效转账',
+      );
     }
+    final draftIds = <String>{};
     for (final draft in drafts) {
       if (draft.id.trim().isEmpty || draft.amount.fen <= 0) {
         throw const AppFailure(FailureCode.migrationFailed, '备份里有无效待确认账单');
       }
-      if (!accountIds.contains(draft.accountId) || !categoryIds.contains(draft.categoryId)) {
-        throw const AppFailure(FailureCode.migrationFailed, '备份里有待确认账单引用了不存在的账户或分类');
+      if (!draftIds.add(draft.id)) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里有重复待确认账单');
       }
+      _validateRefs(
+        accountIds: accountIds,
+        categoryIds: categoryIds,
+        accountId: draft.accountId,
+        counterAccountId: draft.counterAccountId,
+        categoryId: draft.categoryId,
+        type: draft.type,
+        missingMessage: '备份里有待确认账单引用了不存在的支付方式或分类',
+        transferMessage: '备份里有无效转账待确认账单',
+      );
+    }
+    if (json['budgetFen'] != null && json['budgetFen'] is! int) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里的预算无效');
     }
     final budgetFen = json['budgetFen'] is int ? json['budgetFen']! as int : 0;
     if (budgetFen < 0) {
@@ -145,16 +178,20 @@ class LedgerBackupCodec {
     final memory = <String, String>{};
     if (memoryRaw is Map) {
       memoryRaw.forEach((key, value) {
+        final merchant = '$key'.trim();
         final categoryId = '$value';
-        if (categoryIds.contains(categoryId)) {
-          memory['$key'] = categoryId;
+        if (merchant.isEmpty || !categoryIds.contains(categoryId)) {
+          throw const AppFailure(FailureCode.migrationFailed, '备份里有无效的商户分类记忆');
         }
+        memory[merchant] = categoryId;
       });
+    } else if (memoryRaw != null) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里有无效的商户分类记忆');
     }
     final settingsRaw = json['modelSettings'];
     final settingsMap = settingsRaw is Map ? Map<String, Object?>.from(settingsRaw) : <String, Object?>{};
     return LedgerBackup(
-      exportedAt: parseLocalTime('${json['exportedAt'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      exportedAt: _requireTime(json['exportedAt'], '备份导出时间无效'),
       platform: '${json['platform'] ?? ''}',
       appVersion: '${json['appVersion'] ?? ''}',
       budgetFen: budgetFen,
@@ -173,11 +210,40 @@ class LedgerBackupCodec {
     );
   }
 
-  List<Map<String, Object?>> _mapList(Object? raw) {
-    if (raw is! List) return const [];
+  void _validateRefs({
+    required Set<String> accountIds,
+    required Set<String> categoryIds,
+    required String accountId,
+    required String? counterAccountId,
+    required String categoryId,
+    required TransactionType type,
+    required String missingMessage,
+    required String transferMessage,
+  }) {
+    if (!accountIds.contains(accountId) || !categoryIds.contains(categoryId)) {
+      throw AppFailure(FailureCode.migrationFailed, missingMessage);
+    }
+    if (counterAccountId != null &&
+        (counterAccountId == accountId || !accountIds.contains(counterAccountId))) {
+      throw AppFailure(FailureCode.migrationFailed, transferMessage);
+    }
+    if (type == TransactionType.transfer &&
+        (counterAccountId == null || counterAccountId == accountId || !accountIds.contains(counterAccountId))) {
+      throw AppFailure(FailureCode.migrationFailed, transferMessage);
+    }
+  }
+
+  List<Map<String, Object?>> _mapList(Object? raw, String label) {
+    if (raw == null) return const [];
+    if (raw is! List) {
+      throw AppFailure(FailureCode.migrationFailed, '备份里的$label列表无效');
+    }
     return [
       for (final item in raw)
-        if (item is Map) Map<String, Object?>.from(item),
+        if (item is Map)
+          Map<String, Object?>.from(item)
+        else
+          throw AppFailure(FailureCode.migrationFailed, '备份里的$label列表无效'),
     ];
   }
 
@@ -185,16 +251,38 @@ class LedgerBackupCodec {
     return Account(
       id: '${json['id'] ?? ''}',
       name: '${json['name'] ?? ''}',
-      sortOrder: json['sortOrder'] is int ? json['sortOrder']! as int : 0,
+      sortOrder: _asInt(json['sortOrder'], fallback: 0, message: '备份里有无效支付方式'),
     );
   }
 
   Category _categoryFromJson(Map<String, Object?> json) {
+    final type = _enumByName(TransactionType.values, json['type'] ?? 'expense', '备份里有无效分类类型');
+    if (type != TransactionType.expense && type != TransactionType.income) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里有无效分类类型');
+    }
     return Category(
       id: '${json['id'] ?? ''}',
       name: '${json['name'] ?? ''}',
-      type: TransactionType.values.byName('${json['type'] ?? 'expense'}'),
-      sortOrder: json['sortOrder'] is int ? json['sortOrder']! as int : 0,
+      type: type,
+      sortOrder: _asInt(json['sortOrder'], fallback: 0, message: '备份里有无效分类'),
+      iconKey: _normalizedIconKey(
+        Category(
+          id: '${json['id'] ?? ''}',
+          name: '${json['name'] ?? ''}',
+          type: type,
+          sortOrder: 0,
+          iconKey: '${json['iconKey'] ?? ''}',
+        ),
+      ),
+    );
+  }
+
+  String _normalizedIconKey(Category category) {
+    final key = category.iconKey.trim();
+    if (isKnownCategoryIcon(key)) return key;
+    return defaultIconKeyForCategory(
+      category.id,
+      income: category.type == TransactionType.income,
     );
   }
 
@@ -203,7 +291,7 @@ class LedgerBackupCodec {
       'id': tx.id,
       'type': tx.type.name,
       'amountFen': tx.amount.fen,
-      'occurredAt': tx.occurredAt.toIso8601String(),
+      'occurredAt': storeLocalTime(tx.occurredAt),
       'accountId': tx.accountId,
       'counterAccountId': tx.counterAccountId,
       'categoryId': tx.categoryId,
@@ -211,26 +299,26 @@ class LedgerBackupCodec {
       'note': tx.note,
       'source': tx.source.name,
       'fingerprint': tx.fingerprint,
-      'createdAt': tx.createdAt.toIso8601String(),
-      'updatedAt': tx.updatedAt.toIso8601String(),
+      'createdAt': storeLocalTime(tx.createdAt),
+      'updatedAt': storeLocalTime(tx.updatedAt),
     };
   }
 
   LedgerTransaction _txFromJson(Map<String, Object?> json) {
     return LedgerTransaction(
       id: '${json['id'] ?? ''}',
-      type: TransactionType.values.byName('${json['type'] ?? 'expense'}'),
-      amount: Money.fromFen(_asInt(json['amountFen'])),
-      occurredAt: parseLocalTime('${json['occurredAt']}') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      type: _enumByName(TransactionType.values, json['type'] ?? 'expense', '备份里有无效账单类型'),
+      amount: Money.fromFen(_requirePositiveFen(json['amountFen'], '备份里有无效账单')),
+      occurredAt: _requireTime(json['occurredAt'], '备份里有无效账单时间'),
       accountId: '${json['accountId'] ?? ''}',
       counterAccountId: json['counterAccountId'] == null ? null : '${json['counterAccountId']}',
       categoryId: '${json['categoryId'] ?? ''}',
       merchant: '${json['merchant'] ?? ''}',
       note: '${json['note'] ?? ''}',
-      source: EntrySource.values.byName('${json['source'] ?? 'manual'}'),
+      source: _enumByName(EntrySource.values, json['source'] ?? 'manual', '备份里有无效账单来源'),
       fingerprint: '${json['fingerprint'] ?? ''}',
-      createdAt: parseLocalTime('${json['createdAt']}') ?? DateTime.fromMillisecondsSinceEpoch(0),
-      updatedAt: parseLocalTime('${json['updatedAt']}') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      createdAt: _requireTime(json['createdAt'], '备份里有无效账单时间'),
+      updatedAt: _requireTime(json['updatedAt'], '备份里有无效账单时间'),
     );
   }
 
@@ -239,7 +327,7 @@ class LedgerBackupCodec {
       'id': draft.id,
       'type': draft.type.name,
       'amountFen': draft.amount.fen,
-      'occurredAt': draft.occurredAt.toIso8601String(),
+      'occurredAt': storeLocalTime(draft.occurredAt),
       'accountId': draft.accountId,
       'counterAccountId': draft.counterAccountId,
       'categoryId': draft.categoryId,
@@ -250,33 +338,64 @@ class LedgerBackupCodec {
       'rawText': draft.rawText,
       'reason': draft.reason,
       'status': draft.status.name,
-      'createdAt': draft.createdAt.toIso8601String(),
+      'createdAt': storeLocalTime(draft.createdAt),
     };
   }
 
   CaptureDraft _draftFromJson(Map<String, Object?> json) {
     return CaptureDraft(
       id: '${json['id'] ?? ''}',
-      type: TransactionType.values.byName('${json['type'] ?? 'expense'}'),
-      amount: Money.fromFen(_asInt(json['amountFen'])),
-      occurredAt: parseLocalTime('${json['occurredAt']}') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      type: _enumByName(TransactionType.values, json['type'] ?? 'expense', '备份里有无效待确认账单类型'),
+      amount: Money.fromFen(_requirePositiveFen(json['amountFen'], '备份里有无效待确认账单')),
+      occurredAt: _requireTime(json['occurredAt'], '备份里有无效待确认账单时间'),
       accountId: '${json['accountId'] ?? ''}',
       counterAccountId: json['counterAccountId'] == null ? null : '${json['counterAccountId']}',
       categoryId: '${json['categoryId'] ?? ''}',
       merchant: '${json['merchant'] ?? ''}',
       note: '${json['note'] ?? ''}',
-      source: EntrySource.values.byName('${json['source'] ?? 'manual'}'),
+      source: _enumByName(EntrySource.values, json['source'] ?? 'manual', '备份里有无效待确认账单来源'),
       fingerprint: '${json['fingerprint'] ?? ''}',
       rawText: '${json['rawText'] ?? ''}',
       reason: '${json['reason'] ?? ''}',
-      status: DraftStatus.values.byName('${json['status'] ?? 'pending'}'),
-      createdAt: parseLocalTime('${json['createdAt']}') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      status: _enumByName(DraftStatus.values, json['status'] ?? 'pending', '备份里有无效待确认账单状态'),
+      createdAt: _requireTime(json['createdAt'], '备份里有无效待确认账单时间'),
     );
   }
 
-  int _asInt(Object? value) {
+  DateTime _requireTime(Object? value, String message) {
+    final parsed = parseLocalTime('${value ?? ''}');
+    if (parsed == null) {
+      throw AppFailure(FailureCode.migrationFailed, message);
+    }
+    return parsed;
+  }
+
+  int _requirePositiveFen(Object? value, String message) {
+    final fen = _asInt(value, message: message);
+    if (fen <= 0) {
+      throw AppFailure(FailureCode.migrationFailed, message);
+    }
+    return fen;
+  }
+
+  int _asInt(Object? value, {int? fallback, required String message}) {
+    if (value == null && fallback != null) return fallback;
     if (value is int) return value;
-    if (value is num) return value.toInt();
-    return int.parse('$value');
+    throw AppFailure(FailureCode.migrationFailed, message);
+  }
+
+  T _enumByName<T extends Enum>(List<T> values, Object? raw, String message) {
+    final name = '$raw';
+    for (final value in values) {
+      if (value.name == name) return value;
+    }
+    throw AppFailure(FailureCode.migrationFailed, message);
+  }
+
+  List<int> _stripBom(List<int> bytes) {
+    if (bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) {
+      return bytes.sublist(3);
+    }
+    return bytes;
   }
 }

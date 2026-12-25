@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/category_visuals.dart';
+import '../../app/widgets/app_widgets.dart';
 import '../../application/ledger/ledger_commands.dart';
 import '../../core/widgets/loading/button_loading.dart';
 import '../../core/widgets/loading/page_loading.dart';
@@ -63,12 +64,11 @@ class _RecordPageState extends ConsumerState<RecordPage> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final initial = _occurredAt.isAfter(today) ? today : _occurredAt;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
+    final picked = await showDatePickerSheet(
+      context,
+      current: initial,
       firstDate: DateTime(2020),
       lastDate: today,
-      locale: const Locale('zh', 'CN'),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -91,49 +91,64 @@ class _RecordPageState extends ConsumerState<RecordPage> {
     try {
       final accounts = ref.read(accountsProvider).value ?? [];
       final remaining = (ref.read(categoriesProvider).value ?? [])
-          .where((item) => _type == TransactionType.income ? item.type == TransactionType.income : item.type == TransactionType.expense)
+          .where(
+            (item) => _type == TransactionType.income
+                ? item.type == TransactionType.income
+                : item.type == TransactionType.expense,
+          )
           .toList();
-      final categoryId = _categoryId ?? (remaining.isEmpty ? null : remaining.first.id);
-      final accountId = _accountId ?? (accounts.isEmpty ? null : accounts.first.id);
+      final categoryId =
+          _categoryId ?? (remaining.isEmpty ? null : remaining.first.id);
+      final accountId =
+          _accountId ?? (accounts.isEmpty ? null : accounts.first.id);
       if (accountId == null) {
-        setState(() => _error = '请选择账户');
+        setState(() => _error = '请选择支付方式');
         return;
       }
       if (categoryId == null) {
         setState(() => _error = '请选择分类');
         return;
       }
-      if (_type == TransactionType.transfer && (_counterAccountId == null || _counterAccountId == accountId)) {
-        setState(() => _error = '转账需要选择不同的转入账户');
+      if (_type == TransactionType.transfer &&
+          (_counterAccountId == null || _counterAccountId == accountId)) {
+        setState(() => _error = '转账需要选择不同的转入方式');
         return;
       }
       final editing = widget.transaction;
       final result = editing == null
-          ? await ref.read(addManualEntryProvider).call(
-                AddManualEntryCommand(
-                  type: _type,
-                  amountYuan: _amount.text,
-                  accountId: accountId,
-                  counterAccountId: _type == TransactionType.transfer ? _counterAccountId : null,
-                  categoryId: categoryId,
-                  merchant: _merchant.text,
-                  note: _note.text,
-                  occurredAt: _occurredAt,
-                ),
-              )
-          : await ref.read(updateTransactionProvider).call(
-                UpdateTransactionCommand(
-                  id: editing.id,
-                  type: editing.type,
-                  amountYuan: _amount.text,
-                  accountId: accountId,
-                  counterAccountId: editing.type == TransactionType.transfer ? _counterAccountId : null,
-                  categoryId: categoryId,
-                  merchant: _merchant.text,
-                  note: _note.text,
-                  occurredAt: _occurredAt,
-                ),
-              );
+          ? await ref
+                .read(addManualEntryProvider)
+                .call(
+                  AddManualEntryCommand(
+                    type: _type,
+                    amountYuan: _amount.text,
+                    accountId: accountId,
+                    counterAccountId: _type == TransactionType.transfer
+                        ? _counterAccountId
+                        : null,
+                    categoryId: categoryId,
+                    merchant: _merchant.text,
+                    note: _note.text,
+                    occurredAt: _occurredAt,
+                  ),
+                )
+          : await ref
+                .read(updateTransactionProvider)
+                .call(
+                  UpdateTransactionCommand(
+                    id: editing.id,
+                    type: editing.type,
+                    amountYuan: _amount.text,
+                    accountId: accountId,
+                    counterAccountId: editing.type == TransactionType.transfer
+                        ? _counterAccountId
+                        : null,
+                    categoryId: categoryId,
+                    merchant: _merchant.text,
+                    note: _note.text,
+                    occurredAt: _occurredAt,
+                  ),
+                );
       if (!mounted) return;
       if (result.isSuccess) {
         ref.read(ledgerTickProvider.notifier).bump();
@@ -155,13 +170,18 @@ class _RecordPageState extends ConsumerState<RecordPage> {
     final categoriesAsync = ref.watch(categoriesProvider);
     final accounts = accountsAsync.value ?? [];
     final categories = (categoriesAsync.value ?? [])
-        .where((item) => _type == TransactionType.income ? item.type == TransactionType.income : item.type == TransactionType.expense)
+        .where(
+          (item) => _type == TransactionType.income
+              ? item.type == TransactionType.income
+              : item.type == TransactionType.expense,
+        )
         .toList();
     final metaLoading = !accountsAsync.hasValue || !categoriesAsync.hasValue;
     if (_accountId == null || accounts.every((item) => item.id != _accountId)) {
       _accountId = accounts.isEmpty ? null : accounts.first.id;
     }
-    if (_categoryId == null || categories.every((item) => item.id != _categoryId)) {
+    if (_categoryId == null ||
+        categories.every((item) => item.id != _categoryId)) {
       _categoryId = categories.isEmpty ? null : categories.first.id;
     }
 
@@ -229,14 +249,19 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
                       '类型：${_type.label}',
-                      style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.secondary),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.secondary,
+                      ),
                     ),
                   ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: _amount,
                   autofocus: !_editing,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   style: Theme.of(context).textTheme.displaySmall,
                   decoration: const InputDecoration(
                     labelText: '金额',
@@ -263,11 +288,17 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                     child: InputDecorator(
                       decoration: const InputDecoration(
                         labelText: '日期',
-                        suffixIcon: Icon(Icons.calendar_today_rounded, size: 18),
+                        suffixIcon: Icon(
+                          Icons.calendar_today_rounded,
+                          size: 18,
+                        ),
                       ),
                       child: Text(
                         DateFormat('yyyy-MM-dd').format(_occurredAt),
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
@@ -275,14 +306,19 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                 const SizedBox(height: 20),
                 Row(
                   children: [
-                    const Text('分类', style: TextStyle(fontWeight: FontWeight.w700)),
+                    const Text(
+                      '分类',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
                     const Spacer(),
                     TextButton(
                       onPressed: metaLoading
                           ? null
                           : () {
                               Navigator.of(context).push(
-                                MaterialPageRoute<void>(builder: (_) => const CategoriesPage()),
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const CategoriesPage(),
+                                ),
                               );
                             },
                       child: const Text('管理'),
@@ -302,7 +338,10 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                     childAspectRatio: 1.22,
                     children: [
                       ...categories.map((item) {
-                        final visual = categoryVisual(item.id);
+                        final visual = categoryVisual(
+                          item.id,
+                          iconKey: item.iconKey,
+                        );
                         final selected = _categoryId == item.id;
                         return InkWell(
                           onTap: () {
@@ -312,9 +351,15 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                           borderRadius: BorderRadius.circular(16),
                           child: Container(
                             decoration: BoxDecoration(
-                              color: selected ? AppTheme.primarySoft : AppTheme.surface,
+                              color: selected
+                                  ? AppTheme.primarySoft
+                                  : AppTheme.surface,
                               borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: selected ? AppTheme.primary : AppTheme.line),
+                              border: Border.all(
+                                color: selected
+                                    ? AppTheme.primary
+                                    : AppTheme.line,
+                              ),
                             ),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -322,12 +367,17 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                                 Icon(visual.icon, color: visual.tint),
                                 const SizedBox(height: 6),
                                 Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
                                   child: Text(
                                     item.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -352,7 +402,14 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                             children: [
                               Icon(Icons.add_rounded, color: AppTheme.primary),
                               SizedBox(height: 6),
-                              Text('新增', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primary)),
+                              Text(
+                                '新增',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primary,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -362,14 +419,19 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                 const SizedBox(height: 20),
                 Row(
                   children: [
-                    const Text('账户', style: TextStyle(fontWeight: FontWeight.w700)),
+                    const Text(
+                      '支付方式',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
                     const Spacer(),
                     TextButton(
                       onPressed: metaLoading
                           ? null
                           : () {
                               Navigator.of(context).push(
-                                MaterialPageRoute<void>(builder: (_) => const AccountsPage()),
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const AccountsPage(),
+                                ),
                               );
                             },
                       child: const Text('管理'),
@@ -389,8 +451,18 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                       ),
                     ),
                     ActionChip(
-                      avatar: const Icon(Icons.add_rounded, size: 18, color: AppTheme.primary),
-                      label: const Text('新增', style: TextStyle(color: AppTheme.primary, fontWeight: FontWeight.w600)),
+                      avatar: const Icon(
+                        Icons.add_rounded,
+                        size: 18,
+                        color: AppTheme.primary,
+                      ),
+                      label: const Text(
+                        '新增',
+                        style: TextStyle(
+                          color: AppTheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                       onPressed: metaLoading
                           ? null
                           : () {
@@ -402,7 +474,10 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                 ),
                 if (_type == TransactionType.transfer) ...[
                   const SizedBox(height: 20),
-                  const Text('转入账户', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const Text(
+                    '转入方式',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
@@ -412,7 +487,8 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                         (item) => ChoiceChip(
                           label: Text(item.name),
                           selected: _counterAccountId == item.id,
-                          onSelected: (_) => setState(() => _counterAccountId = item.id),
+                          onSelected: (_) =>
+                              setState(() => _counterAccountId = item.id),
                         ),
                       ),
                     ],
@@ -420,7 +496,10 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                 ],
                 if (_error != null) ...[
                   const SizedBox(height: 12),
-                  Text(_error!, style: const TextStyle(color: AppTheme.expense)),
+                  Text(
+                    _error!,
+                    style: const TextStyle(color: AppTheme.expense),
+                  ),
                 ],
               ],
             ),
@@ -448,7 +527,11 @@ class _RecordPageState extends ConsumerState<RecordPage> {
 }
 
 class _TypeTab extends StatelessWidget {
-  const _TypeTab({required this.label, required this.selected, required this.onTap});
+  const _TypeTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   final String label;
   final bool selected;

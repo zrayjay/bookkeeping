@@ -7,8 +7,11 @@ import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_widgets.dart';
 import '../../core/money/money.dart';
 import '../../core/widgets/loading/app_loading.dart';
+import '../../domain/chat/entities/assistant_profile.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
+import '../chat/assistant_avatar.dart';
+import '../chat/chat_page.dart';
 import '../record/record_page.dart';
 
 class HomePage extends ConsumerStatefulWidget {
@@ -77,6 +80,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     final transactions = ref.watch(transactionsProvider);
     final categories = ref.watch(categoriesProvider);
     final budgetFen = ref.watch(monthlyBudgetProvider).value ?? 0;
+    final modelReady =
+        ref.watch(modelSettingsProvider).asData?.value.isReady == true;
     if (summary.hasError && !summary.hasValue) {
       return AppError(
         message: '${summary.error}',
@@ -88,11 +93,16 @@ class _HomePageState extends ConsumerState<HomePage> {
     final expense = summaryValue?.monthExpense ?? Money.zero();
     final todayExpense = summaryValue?.todayExpense ?? Money.zero();
     final now = DateTime.now();
-    final viewingCurrentMonth = month.year == now.year && month.month == now.month;
+    final viewingCurrentMonth =
+        month.year == now.year && month.month == now.month;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
-    final dailyAverage = daysInMonth <= 0 ? Money.zero() : Money.fromFen((expense.fen / daysInMonth).round());
+    final dailyAverage = daysInMonth <= 0
+        ? Money.zero()
+        : Money.fromFen((expense.fen / daysInMonth).round());
     final balance = income - expense;
-    final budgetRatio = budgetFen <= 0 ? 0.0 : (expense.fen / budgetFen).clamp(0.0, 1.0);
+    final budgetRatio = budgetFen <= 0
+        ? 0.0
+        : (expense.fen / budgetFen).clamp(0.0, 1.0);
     final initialLoading = !summary.hasValue && summary.isLoading;
 
     return ColoredBox(
@@ -100,7 +110,12 @@ class _HomePageState extends ConsumerState<HomePage> {
       child: Column(
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 12, 20, 8),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              MediaQuery.paddingOf(context).top + 12,
+              20,
+              8,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -110,20 +125,33 @@ class _HomePageState extends ConsumerState<HomePage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('今天也要记一笔', style: TextStyle(color: AppTheme.secondary, fontSize: 13)),
+                          const Text(
+                            '今天也要记一笔',
+                            style: TextStyle(
+                              color: AppTheme.secondary,
+                              fontSize: 12,
+                            ),
+                          ),
                           const SizedBox(height: 4),
                           Align(
                             alignment: Alignment.centerLeft,
                             child: InkWell(
                               onTap: () async {
-                                final picked = await showMonthPickerSheet(context, month);
+                                final picked = await showMonthPickerSheet(
+                                  context,
+                                  month,
+                                );
                                 if (picked != null) {
-                                  ref.read(selectedMonthProvider.notifier).setMonth(picked);
+                                  ref
+                                      .read(selectedMonthProvider.notifier)
+                                      .setMonth(picked);
                                 }
                               },
                               borderRadius: BorderRadius.circular(14),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2,
+                                ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   crossAxisAlignment: CrossAxisAlignment.center,
@@ -132,7 +160,11 @@ class _HomePageState extends ConsumerState<HomePage> {
                                       width: 28,
                                       height: 28,
                                       child: Center(
-                                        child: Icon(Icons.calendar_month_rounded, size: 22, color: AppTheme.primary),
+                                        child: Icon(
+                                          Icons.calendar_month_rounded,
+                                          size: 22,
+                                          color: AppTheme.primary,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(width: 6),
@@ -149,7 +181,11 @@ class _HomePageState extends ConsumerState<HomePage> {
                                       width: 28,
                                       height: 28,
                                       child: Center(
-                                        child: Icon(Icons.keyboard_arrow_down_rounded, size: 26, color: AppTheme.secondary),
+                                        child: Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          size: 26,
+                                          color: AppTheme.secondary,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -163,8 +199,26 @@ class _HomePageState extends ConsumerState<HomePage> {
                     if (widget.pendingCount > 0)
                       TextButton(
                         onPressed: widget.onOpenInbox,
-                        child: Text('待确认 ${widget.pendingCount}', style: const TextStyle(color: AppTheme.expense, fontWeight: FontWeight.w700)),
+                        child: Text(
+                          '待确认 ${widget.pendingCount}',
+                          style: const TextStyle(
+                            color: AppTheme.expense,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
+                    if (modelReady) ...[
+                      if (widget.pendingCount > 0) const SizedBox(width: 4),
+                      _HomeAiButton(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const ChatPage(),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -182,7 +236,13 @@ class _HomePageState extends ConsumerState<HomePage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('本月结余', style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 13)),
+                        const Text(
+                          '本月结余',
+                          style: TextStyle(
+                            color: Color(0xCCFFFFFF),
+                            fontSize: 12,
+                          ),
+                        ),
                         const SizedBox(height: 6),
                         Text(
                           balance.formatYuan(withSymbol: false),
@@ -197,12 +257,26 @@ class _HomePageState extends ConsumerState<HomePage> {
                         const SizedBox(height: 16),
                         Row(
                           children: [
-                            Expanded(child: _HeroMetric(label: '收入', value: income.formatYuan(withSymbol: false))),
-                            Expanded(child: _HeroMetric(label: '支出', value: expense.formatYuan(withSymbol: false))),
+                            Expanded(
+                              child: _HeroMetric(
+                                label: '收入',
+                                value: income.formatYuan(withSymbol: false),
+                              ),
+                            ),
+                            Expanded(
+                              child: _HeroMetric(
+                                label: '支出',
+                                value: expense.formatYuan(withSymbol: false),
+                              ),
+                            ),
                             Expanded(
                               child: _HeroMetric(
                                 label: viewingCurrentMonth ? '今日支出' : '日均支出',
-                                value: (viewingCurrentMonth ? todayExpense : dailyAverage).formatYuan(withSymbol: false),
+                                value:
+                                    (viewingCurrentMonth
+                                            ? todayExpense
+                                            : dailyAverage)
+                                        .formatYuan(withSymbol: false),
                               ),
                             ),
                           ],
@@ -223,11 +297,17 @@ class _HomePageState extends ConsumerState<HomePage> {
                       children: [
                         Row(
                           children: [
-                            const Text('本月预算', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const Text(
+                              '本月预算',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
                             const Spacer(),
                             Text(
                               '${expense.formatYuan(withSymbol: false)} / ${Money.fromFen(budgetFen).formatYuan(withSymbol: false)}',
-                              style: const TextStyle(color: AppTheme.secondary, fontFeatures: [FontFeature.tabularFigures()]),
+                              style: const TextStyle(
+                                color: AppTheme.secondary,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
                             ),
                           ],
                         ),
@@ -238,7 +318,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                             value: budgetRatio,
                             minHeight: 8,
                             backgroundColor: AppTheme.chip,
-                            color: budgetRatio >= 1 ? AppTheme.expense : AppTheme.primary,
+                            color: budgetRatio >= 1
+                                ? AppTheme.expense
+                                : AppTheme.primary,
                           ),
                         ),
                       ],
@@ -271,7 +353,8 @@ class _HomePageState extends ConsumerState<HomePage> {
 
     final items = transactions.requireValue;
     final monthItems = items.where((tx) {
-      return tx.occurredAt.year == month.year && tx.occurredAt.month == month.month;
+      return tx.occurredAt.year == month.year &&
+          tx.occurredAt.month == month.month;
     }).toList();
 
     return RefreshScaffold(
@@ -279,13 +362,15 @@ class _HomePageState extends ConsumerState<HomePage> {
       child: monthItems.isEmpty
           ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 108),
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom + 108,
+              ),
               children: const [
                 SizedBox(height: 48),
                 EmptyState(
                   icon: Icons.bolt_rounded,
                   title: '这个月还没有账',
-                  message: '点底部中间的记账，就能记一笔或截图记账。',
+                  message: '点底部中间的记账，就能记一笔、截图记账或拍照记账。',
                 ),
               ],
             )
@@ -299,6 +384,7 @@ class _HomePageState extends ConsumerState<HomePage> {
               onRetryMore: () => _loadMore(monthItems.length),
               onOpen: (tx) => _openEditor(tx),
               onMore: (tx) => _openActions(tx),
+              onDelete: (tx) => _confirmDelete(tx),
             ),
     );
   }
@@ -314,8 +400,17 @@ class _HomePageState extends ConsumerState<HomePage> {
       context: context,
       title: tx.merchant,
       items: const [
-        AppActionSheetItem(value: 'edit', label: '修改', icon: Icons.edit_rounded),
-        AppActionSheetItem(value: 'delete', label: '删除', icon: Icons.delete_outline_rounded, destructive: true),
+        AppActionSheetItem(
+          value: 'edit',
+          label: '修改',
+          icon: Icons.edit_rounded,
+        ),
+        AppActionSheetItem(
+          value: 'delete',
+          label: '删除',
+          icon: Icons.delete_outline_rounded,
+          destructive: true,
+        ),
       ],
     );
     if (!mounted || action == null) return;
@@ -352,6 +447,7 @@ class _TransactionList extends StatelessWidget {
     required this.onRetryMore,
     required this.onOpen,
     required this.onMore,
+    required this.onDelete,
   });
 
   final List<LedgerTransaction> items;
@@ -363,34 +459,52 @@ class _TransactionList extends StatelessWidget {
   final VoidCallback onRetryMore;
   final ValueChanged<LedgerTransaction> onOpen;
   final ValueChanged<LedgerTransaction> onMore;
+  final ValueChanged<LedgerTransaction> onDelete;
 
   @override
   Widget build(BuildContext context) {
-    final categoryNames = {for (final category in categories) category.id: category.name};
+    final categoryNames = {
+      for (final category in categories) category.id: category.name,
+    };
+    final categoryIcons = {
+      for (final category in categories) category.id: category.iconKey,
+    };
     final groups = <DateTime, List<LedgerTransaction>>{};
     for (final tx in items) {
-      final day = DateTime(tx.occurredAt.year, tx.occurredAt.month, tx.occurredAt.day);
+      final day = DateTime(
+        tx.occurredAt.year,
+        tx.occurredAt.month,
+        tx.occurredAt.day,
+      );
       groups.putIfAbsent(day, () => []).add(tx);
     }
     final hasMore = items.length < total;
     final footerStatus = loadMoreFailed
         ? LoadStatus.error
         : loadingMore
-            ? LoadStatus.loadingMore
-            : hasMore
-                ? LoadStatus.idle
-                : LoadStatus.empty;
+        ? LoadStatus.loadingMore
+        : hasMore
+        ? LoadStatus.idle
+        : LoadStatus.empty;
 
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
-        if (notification.metrics.pixels >= notification.metrics.maxScrollExtent - 80 && hasMore && !loadingMore) {
+        if (notification.metrics.pixels >=
+                notification.metrics.maxScrollExtent - 80 &&
+            hasMore &&
+            !loadingMore) {
           onLoadMore();
         }
         return false;
       },
       child: ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(20, 8, 20, MediaQuery.paddingOf(context).bottom + 108),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          MediaQuery.paddingOf(context).bottom + 108,
+        ),
         itemCount: groups.length + 1,
         itemBuilder: (context, index) {
           if (index == groups.length) {
@@ -398,7 +512,10 @@ class _TransactionList extends StatelessWidget {
           }
           final day = groups.keys.elementAt(index);
           final dayItems = groups[day]!;
-          final expenseFen = dayItems.fold<int>(0, (sum, tx) => sum + signedExpenseFen(tx));
+          final expenseFen = dayItems.fold<int>(
+            0,
+            (sum, tx) => sum + signedExpenseFen(tx),
+          );
           return Container(
             margin: const EdgeInsets.only(top: 12),
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
@@ -406,6 +523,7 @@ class _TransactionList extends StatelessWidget {
               color: AppTheme.surface,
               borderRadius: BorderRadius.circular(20),
             ),
+            clipBehavior: Clip.antiAlias,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -413,21 +531,31 @@ class _TransactionList extends StatelessWidget {
                   children: [
                     Text(
                       dayHeaderLabel(day),
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.ink,
+                      ),
                     ),
                     const Spacer(),
                     Text(
                       Money.fromFen(expenseFen).formatYuan(withSymbol: false),
-                      style: const TextStyle(color: AppTheme.muted, fontFeatures: [FontFeature.tabularFigures()]),
+                      style: const TextStyle(
+                        color: AppTheme.muted,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ],
                 ),
                 for (final tx in dayItems)
                   LedgerRow(
+                    key: ValueKey(tx.id),
                     transaction: tx,
                     categoryName: categoryNames[tx.categoryId] ?? '未分类',
+                    categoryIconKey: categoryIcons[tx.categoryId] ?? '',
                     onTap: () => onOpen(tx),
                     onLongPress: () => onMore(tx),
+                    onDelete: () => onDelete(tx),
                   ),
               ],
             ),
@@ -449,7 +577,10 @@ class _HeroMetric extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: Color(0xCCFFFFFF))),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: Color(0xCCFFFFFF)),
+        ),
         const SizedBox(height: 4),
         Text(
           value,
@@ -461,6 +592,31 @@ class _HeroMetric extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _HomeAiButton extends ConsumerWidget {
+  const _HomeAiButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final name =
+        ref.watch(assistantProfileProvider).asData?.value.name ??
+        AssistantProfile.defaultName;
+    return Tooltip(
+      message: name,
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: const AssistantAvatar(size: 44),
+        ),
+      ),
     );
   }
 }

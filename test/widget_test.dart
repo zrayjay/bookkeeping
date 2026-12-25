@@ -1,6 +1,10 @@
 import 'package:bookkeeping/app/di/providers.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_ledger_repository.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_budget_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_assistant_profile_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_chat_faq_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_chat_history_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_chat_skill_store.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_model_settings_store.dart';
 import 'package:bookkeeping/main.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +20,10 @@ void main() {
         overrides: [
           ledgerRepositoryProvider.overrideWithValue(repo),
           modelSettingsStoreProvider.overrideWithValue(InMemoryModelSettingsStore()),
+          chatSkillStoreProvider.overrideWithValue(InMemoryChatSkillStore()),
+          chatHistoryStoreProvider.overrideWithValue(InMemoryChatHistoryStore()),
+          chatFaqStoreProvider.overrideWithValue(InMemoryChatFaqStore()),
+          assistantProfileStoreProvider.overrideWithValue(InMemoryAssistantProfileStore()),
           budgetStoreProvider.overrideWithValue(InMemoryBudgetStore()),
         ],
         child: const BookkeepingApp(),
@@ -25,6 +33,7 @@ void main() {
     expect(find.text('首页'), findsWidgets);
     expect(find.text('收入'), findsOneWidget);
     expect(find.text('支出'), findsOneWidget);
+    expect(find.byTooltip('小账'), findsNothing);
     expect(find.text('记一笔'), findsNothing);
     expect(find.text('截图记账'), findsNothing);
     expect(find.text('记账'), findsOneWidget);
@@ -36,7 +45,10 @@ void main() {
     expect(find.text('记一笔'), findsOneWidget);
     expect(find.text('手动记录收支'), findsOneWidget);
     expect(find.text('截图记账'), findsOneWidget);
-    expect(find.text('识别账单信息'), findsOneWidget);
+    expect(find.text('相册多选识别'), findsOneWidget);
+    expect(find.text('拍照记账'), findsOneWidget);
+    expect(find.text('拍下账单后识别'), findsOneWidget);
+    expect(find.text('小账'), findsNothing);
     expect(find.text('取消'), findsNothing);
     expect(find.byIcon(Icons.add_circle_rounded), findsOneWidget);
     expect(find.byIcon(Icons.home_rounded), findsNothing);
@@ -46,6 +58,7 @@ void main() {
     expect(find.text('快速记账'), findsNothing);
     expect(find.text('记一笔'), findsNothing);
     expect(find.text('截图记账'), findsNothing);
+    expect(find.text('拍照记账'), findsNothing);
     expect(find.text('选择月份'), findsNothing);
 
     await tester.tap(find.text('记账'));
@@ -55,6 +68,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('记一笔'), findsNothing);
     expect(find.text('截图记账'), findsNothing);
+    expect(find.text('拍照记账'), findsNothing);
     expect(find.byIcon(Icons.home_rounded), findsOneWidget);
     expect(find.byIcon(Icons.add_circle_outline), findsOneWidget);
     expect(find.byIcon(Icons.calendar_month_rounded), findsOneWidget);

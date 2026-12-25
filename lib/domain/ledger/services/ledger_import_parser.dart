@@ -69,11 +69,18 @@ class LedgerImportParser {
       return const Failure(AppFailure(FailureCode.importFailed, '表格里没有可导入的账单'));
     }
 
+    final rows = _skipRefundsOfClosedTrades(
+      previewRows,
+      table: table,
+      mapping: mapping,
+    );
+
     return Success(
       ImportPreview(
         fileName: fileName,
         sourceLabel: sourceLabel,
-        rows: previewRows,
+        rows: rows,
+        notice: _recordCountNotice(table.rows, rows.length),
       ),
     );
   }
@@ -94,6 +101,15 @@ class LedgerImportParser {
     }
 
     final status = cell('status');
+    if (_isClosedStatus(status)) {
+      return ImportPreviewRow(
+        lineNumber: lineNumber,
+        status: ImportRowStatus.skipped,
+        message: '$status，不计收支，已跳过',
+        merchant: cell('merchant'),
+        amountText: cell('amount'),
+      );
+    }
     if (_shouldSkipStatus(status)) {
       return ImportPreviewRow(
         lineNumber: lineNumber,
@@ -104,7 +120,39 @@ class LedgerImportParser {
       );
     }
 
-    var type = _parseType(cell('direction'), cell('type'), cell('tradeType'));
+    final moveHint =
+        '${cell('tradeType')} ${cell('category')} ${cell('merchant')} ${cell('note')} ${cell('account')}';
+    if (_isInternalWealthMove(moveHint)) {
+      return ImportPreviewRow(
+        lineNumber: lineNumber,
+        status: ImportRowStatus.skipped,
+        message: '内部转入转出，已跳过',
+        merchant: cell('merchant'),
+        amountText: cell('amount'),
+        typeLabel: cell('direction').isNotEmpty ? cell('direction') : cell('tradeType'),
+      );
+    }
+    if (_isCreditRepayment(moveHint) && !_looksLikeBank(_normalizePaymentMethod(cell('account')))) {
+      return ImportPreviewRow(
+        lineNumber: lineNumber,
+        status: ImportRowStatus.skipped,
+        message: '信用还款，已跳过',
+        merchant: cell('merchant'),
+        amountText: cell('amount'),
+        typeLabel: cell('direction').isNotEmpty ? cell('direction') : cell('tradeType'),
+      );
+    }
+
+    var type = _parseType(
+      direction: cell('direction'),
+      type: cell('type'),
+      tradeType: cell('tradeType'),
+      category: cell('category'),
+      status: status,
+      merchant: cell('merchant'),
+      note: cell('note'),
+      payment: cell('account'),
+    );
     if (type == null) {
       final rawType = [
         cell('direction'),
@@ -115,7 +163,9 @@ class LedgerImportParser {
         return ImportPreviewRow(
           lineNumber: lineNumber,
           status: ImportRowStatus.skipped,
-          message: '不计收支，已跳过',
+          message: _neutralSkipMessage(
+            '${cell('tradeType')} ${cell('category')} ${cell('merchant')} ${cell('note')}',
+          ),
           merchant: cell('merchant'),
           amountText: cell('amount'),
           typeLabel: rawType,
@@ -165,39 +215,62 @@ class LedgerImportParser {
       );
     }
 
-    final account = _resolveAccount(cell('account'), accounts, sourceLabel);
+    var account = _resolveAccount(_normalizePaymentMethod(cell('account')), accounts, sourceLabel);
+    String? counterAccountId;
+    if (type == TransactionType.transfer) {
+      final pair = _officialTransferPair(
+        tradeType: cell('tradeType'),
+        category: cell('category'),
+        merchant: cell('merchant'),
+        note: cell('note'),
+        payment: _normalizePaymentMethod(cell('account')),
+        sourceLabel: sourceLabel,
+        accounts: accounts,
+      );
+      if (pair != null) {
+        account = pair.$1;
+        counterAccountId = pair.$2.id;
+      } else {
+        if (account == null) {
+          return ImportPreviewRow(
+            lineNumber: lineNumber,
+            status: ImportRowStatus.error,
+            message: '支付方式无法识别',
+            merchant: cell('merchant'),
+            amountText: amount.formatYuan(),
+            typeLabel: type.label,
+          );
+        }
+        var counter = _resolveAccount(cell('counterAccount'), accounts, sourceLabel, allowDefault: false);
+        counter ??= _resolveOfficialTransferCounter(
+          tradeType: cell('tradeType'),
+          merchant: cell('merchant'),
+          note: cell('note'),
+          account: account,
+          accounts: accounts,
+        );
+        if (counter == null || counter.id == account.id) {
+          return ImportPreviewRow(
+            lineNumber: lineNumber,
+            status: ImportRowStatus.error,
+            message: '转账需要填写不同的转入方式',
+            merchant: cell('merchant'),
+            amountText: amount.formatYuan(),
+            typeLabel: type.label,
+          );
+        }
+        counterAccountId = counter.id;
+      }
+    }
     if (account == null) {
       return ImportPreviewRow(
         lineNumber: lineNumber,
         status: ImportRowStatus.error,
-        message: '账户无法识别',
+        message: '支付方式无法识别',
         merchant: cell('merchant'),
         amountText: amount.formatYuan(),
         typeLabel: type.label,
       );
-    }
-
-    String? counterAccountId;
-    if (type == TransactionType.transfer) {
-      var counter = _resolveAccount(cell('counterAccount'), accounts, sourceLabel, allowDefault: false);
-      counter ??= _resolveOfficialTransferCounter(
-        tradeType: cell('tradeType'),
-        merchant: cell('merchant'),
-        note: cell('note'),
-        account: account,
-        accounts: accounts,
-      );
-      if (counter == null || counter.id == account.id) {
-        return ImportPreviewRow(
-          lineNumber: lineNumber,
-          status: ImportRowStatus.error,
-          message: '转账需要填写不同的转入账户',
-          merchant: cell('merchant'),
-          amountText: amount.formatYuan(),
-          typeLabel: type.label,
-        );
-      }
-      counterAccountId = counter.id;
     }
 
     final categoryResult = _resolveCategory(cell('category'), type, categories);
@@ -212,9 +285,11 @@ class LedgerImportParser {
       );
     }
 
-    final merchant = cell('merchant').isEmpty ? '未填写商户' : cell('merchant');
+    final merchantRaw = _blankIfPlaceholder(cell('merchant'));
+    final merchant = merchantRaw.isEmpty ? '未填写商户' : merchantRaw;
+    final noteRaw = _blankIfPlaceholder(cell('note'));
     final noteParts = [
-      if (cell('note').isNotEmpty) cell('note'),
+      if (noteRaw.isNotEmpty) noteRaw,
       if (cell('tradeType').isNotEmpty && mapping.containsKey('type')) cell('tradeType'),
     ];
     final note = noteParts.join(' · ');
@@ -225,7 +300,7 @@ class LedgerImportParser {
       accountId: account.id,
       merchant: merchant,
       note: note,
-      externalId: cell('externalId'),
+      externalId: _blankIfPlaceholder(cell('externalId')),
     );
     return ImportPreviewRow(
       lineNumber: lineNumber,
@@ -277,11 +352,12 @@ class LedgerImportParser {
   }
 
   String _sourceLabel(Map<String, int> mapping) {
-    if (mapping.containsKey('externalId') && mapping.containsKey('status')) {
-      if (mapping.containsKey('tradeType')) return '微信支付账单';
+    if (mapping.containsKey('tradeType')) return '微信支付账单';
+    if (mapping.containsKey('direction') &&
+        (mapping.containsKey('category') || mapping.containsKey('account') || mapping.containsKey('status'))) {
       return '支付宝账单';
     }
-    if (mapping.containsKey('direction') && mapping.containsKey('externalId')) {
+    if (mapping.containsKey('externalId') && mapping.containsKey('status')) {
       return '支付宝账单';
     }
     return '记账模板';
@@ -291,14 +367,94 @@ class LedgerImportParser {
 
   bool _shouldSkipStatus(String status) {
     if (status.isEmpty) return false;
-    return status.contains('关闭') ||
-        status.contains('失败') ||
+    return status.contains('失败') ||
         status.contains('取消') ||
         status.contains('等待付款') ||
         status.contains('待付款') ||
-        status.contains('未支付') ||
-        status.contains('已全额退款') ||
-        status.contains('已退款');
+        status.contains('未支付');
+  }
+
+  bool _isClosedStatus(String status) => status.contains('关闭');
+
+  List<ImportPreviewRow> _skipRefundsOfClosedTrades(
+    List<ImportPreviewRow> rows, {
+    required SpreadsheetTable table,
+    required Map<String, int> mapping,
+  }) {
+    String cell(List<String> raw, String key) {
+      final index = mapping[key];
+      if (index == null || index >= raw.length) return '';
+      return raw[index].trim();
+    }
+
+    final anchors = <_ImportTradeAnchor>[];
+    for (final row in rows) {
+      if (row.lineNumber <= 0 || row.lineNumber > table.rows.length) continue;
+      final raw = table.rows[row.lineNumber - 1];
+      final occurredAt = parseImportDate(cell(raw, 'date'));
+      final amount = _parseAmount(cell(raw, 'amount'));
+      final merchant = _blankIfPlaceholder(cell(raw, 'merchant'));
+      if (occurredAt == null || amount == null || merchant.isEmpty) continue;
+      final closed = _isClosedStatus(cell(raw, 'status'));
+      final expense = row.entry?.type == TransactionType.expense;
+      if (!closed && !expense) continue;
+      anchors.add(
+        _ImportTradeAnchor(
+          lineNumber: row.lineNumber,
+          occurredAt: occurredAt,
+          amountFen: amount.fen,
+          merchant: merchant,
+          closed: closed,
+        ),
+      );
+    }
+
+    final refunds = rows.where((row) {
+      return row.status == ImportRowStatus.ready && row.entry?.type == TransactionType.refund;
+    }).toList()
+      ..sort((a, b) => a.entry!.occurredAt.compareTo(b.entry!.occurredAt));
+
+    final skippedRefundLines = <int>{};
+    final usedAnchorLines = <int>{};
+    for (final refund in refunds) {
+      final entry = refund.entry!;
+      final merchant = _blankIfPlaceholder(entry.merchant);
+      if (merchant.isEmpty || merchant == '未填写商户') continue;
+      _ImportTradeAnchor? nearest;
+      for (final anchor in anchors) {
+        if (usedAnchorLines.contains(anchor.lineNumber)) continue;
+        if (anchor.amountFen != entry.amount.fen || anchor.merchant != merchant) continue;
+        if (anchor.occurredAt.isAfter(entry.occurredAt)) continue;
+        if (nearest == null || anchor.occurredAt.isAfter(nearest.occurredAt)) {
+          nearest = anchor;
+        }
+      }
+      if (nearest == null || !nearest.closed) continue;
+      usedAnchorLines.add(nearest.lineNumber);
+      skippedRefundLines.add(refund.lineNumber);
+    }
+
+    if (skippedRefundLines.isEmpty) return rows;
+    return [
+      for (final row in rows)
+        if (skippedRefundLines.contains(row.lineNumber))
+          ImportPreviewRow(
+            lineNumber: row.lineNumber,
+            status: ImportRowStatus.skipped,
+            message: '对应交易已关闭，不计收支，已跳过',
+            merchant: row.merchant,
+            amountText: row.amountText,
+            typeLabel: row.typeLabel,
+          )
+        else
+          row,
+    ];
+  }
+
+  String _blankIfPlaceholder(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty || value == '/') return '';
+    return value;
   }
 
   bool _isNeutralType(String raw) {
@@ -306,23 +462,113 @@ class LedgerImportParser {
     return value == '/' || value.contains('不计收支') || value.contains('中性');
   }
 
-  TransactionType? _parseType(String direction, String type, String tradeType) {
+  TransactionType? _parseType({
+    required String direction,
+    required String type,
+    required String tradeType,
+    required String category,
+    required String status,
+    required String merchant,
+    required String note,
+    required String payment,
+  }) {
+    final hint = '$direction $type $tradeType $category $status $merchant $note $payment';
+    final refundHint = '$direction $type $tradeType $category $merchant $note';
+    if (refundHint.contains('退款')) return TransactionType.refund;
+    if (_isCreditRepayment('$tradeType $category $merchant $note $payment')) {
+      return TransactionType.transfer;
+    }
+    if (_looksLikeWalletMove('$tradeType $type')) return TransactionType.transfer;
+    if (_isNeutralType(direction) || _isNeutralType(type) || _isNeutralType(tradeType) || direction == '/') {
+      if (hint.contains('收益')) return TransactionType.income;
+      if (_looksLikeExternalTransfer(hint, payment)) return TransactionType.transfer;
+      return null;
+    }
     for (final candidate in [direction, type, tradeType]) {
       final parsed = _parseTypeValue(candidate);
       if (parsed != null) return parsed;
     }
-    if (_isNeutralType(direction) || _isNeutralType(type) || _isNeutralType(tradeType)) {
-      final hint = '$tradeType $type $direction';
-      if (hint.contains('提现') ||
-          hint.contains('充值') ||
-          hint.contains('还款') ||
-          hint.contains('转入') ||
-          hint.contains('转出') ||
-          hint.contains('转账')) {
-        return TransactionType.transfer;
+    if (_looksLikeExternalTransfer(hint, payment)) return TransactionType.transfer;
+    return null;
+  }
+
+  bool _isOfficialSource(String sourceLabel) {
+    return sourceLabel == '微信支付账单' || sourceLabel == '支付宝账单';
+  }
+
+  bool _isCreditRepayment(String hint) {
+    if (hint.contains('信用卡还款')) return false;
+    return hint.contains('花呗还款') ||
+        hint.contains('花呗主动还款') ||
+        hint.contains('借呗还款') ||
+        hint.contains('分付还款') ||
+        (hint.contains('信用借还') && hint.contains('还款'));
+  }
+
+  bool _isInternalWealthMove(String hint) {
+    if (hint.contains('收益')) return false;
+    if (hint.contains('转出到银行') || hint.contains('转出到银行卡')) return false;
+    if (_looksLikeBank(hint)) return false;
+    return hint.contains('零钱通') ||
+        hint.contains('理财通') ||
+        hint.contains('余额宝') ||
+        hint.contains('余利宝');
+  }
+
+  bool _looksLikeWalletMove(String hint) {
+    return hint.contains('零钱充值') ||
+        hint.contains('零钱提现') ||
+        hint.contains('信用卡还款') ||
+        hint.contains('提现') ||
+        hint.contains('还款') ||
+        (hint.contains('充值') && !hint.contains('充值缴费'));
+  }
+
+  bool _looksLikeExternalTransfer(String hint, String payment) {
+    if (hint.contains('提现') ||
+        hint.contains('充值') ||
+        hint.contains('还款') ||
+        hint.contains('转出到银行') ||
+        hint.contains('转出到银行卡')) {
+      return true;
+    }
+    return hint.contains('转入') && _looksLikeBank(payment);
+  }
+
+  bool _looksLikeBank(String value) {
+    return value.contains('银行') || value.contains('储蓄') || value.contains('信用卡');
+  }
+
+  String _neutralSkipMessage(String hint) {
+    if (hint.contains('买入') || hint.contains('卖出') || hint.contains('基金')) {
+      return '理财买卖，已跳过';
+    }
+    if (hint.contains('余利宝') || hint.contains('余额宝') || hint.contains('零钱通') || hint.contains('理财通')) {
+      return '内部转入转出，已跳过';
+    }
+    return '不计收支，已跳过';
+  }
+
+  String? _recordCountNotice(List<List<String>> rows, int actual) {
+    final limit = rows.length < 40 ? rows.length : 40;
+    final pattern = RegExp(r'共\s*(\d+)\s*笔');
+    for (var i = 0; i < limit; i++) {
+      final text = rows[i].join(' ');
+      final match = pattern.firstMatch(text);
+      if (match == null) continue;
+      final declared = int.parse(match.group(1)!);
+      if (declared > actual) {
+        return '文件写明 $declared 笔，实际读到 $actual 笔有内容的记录。请重新导出后再导入。';
       }
+      return null;
     }
     return null;
+  }
+
+  String _normalizePaymentMethod(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty || value == '/') return '';
+    return value;
   }
 
   TransactionType? _parseTypeValue(String rawValue) {
@@ -384,7 +630,7 @@ class LedgerImportParser {
       } else if (value.contains('现金')) {
         final cash = _accountByIdOrName(accounts, 'cash', '现金');
         if (cash != null) return cash;
-      } else if (!_looksLikePaymentMethod(value)) {
+      } else if (!_looksLikePaymentMethod(value) && !_isOfficialSource(sourceLabel)) {
         return null;
       }
     }
@@ -422,7 +668,46 @@ class LedgerImportParser {
         value.contains('储蓄') ||
         value.contains('信用卡') ||
         value.contains('现金') ||
-        value.contains('云闪付');
+        value.contains('云闪付') ||
+        value.contains('亲属卡') ||
+        value.contains('分付') ||
+        value.contains('经营账户') ||
+        value.contains('亲密付');
+  }
+
+  (Account, Account)? _officialTransferPair({
+    required String tradeType,
+    required String category,
+    required String merchant,
+    required String note,
+    required String payment,
+    required String sourceLabel,
+    required List<Account> accounts,
+  }) {
+    final wallet = sourceLabel == '微信支付账单'
+        ? _accountByIdOrName(accounts, 'wechat', '微信')
+        : sourceLabel == '支付宝账单'
+            ? _accountByIdOrName(accounts, 'alipay', '支付宝')
+            : null;
+    if (wallet == null) return null;
+    final hint = '$tradeType $category $merchant $note $payment';
+    final bank = _looksLikeBank(payment)
+        ? (_resolveAccount(payment, accounts, sourceLabel, allowDefault: false) ??
+            _accountByIdOrName(accounts, 'bank', '银行'))
+        : _accountByIdOrName(accounts, 'bank', '银行');
+    if (_isCreditRepayment(hint) && bank != null && bank.id != wallet.id) {
+      return (bank, wallet);
+    }
+    if (hint.contains('提现') || hint.contains('还款') || hint.contains('转出到银行')) {
+      if (bank == null || bank.id == wallet.id) return null;
+      return (wallet, bank);
+    }
+    if (hint.contains('充值') || (hint.contains('转入') && _looksLikeBank(payment))) {
+      final from = bank ?? _accountByIdOrName(accounts, 'cash', '现金');
+      if (from == null || from.id == wallet.id) return null;
+      return (from, wallet);
+    }
+    return null;
   }
 
   Account? _resolveOfficialTransferCounter({
@@ -440,7 +725,7 @@ class LedgerImportParser {
     }
 
     if (hint.contains('提现')) {
-      return pick('cash', '现金') ?? pick('bank', '银行');
+      return pick('bank', '银行') ?? pick('cash', '现金');
     }
     if (hint.contains('充值')) {
       return pick('bank', '银行') ?? pick('cash', '现金');
@@ -448,7 +733,13 @@ class LedgerImportParser {
     if (hint.contains('还款')) {
       return pick('bank', '银行') ?? pick('cash', '现金');
     }
-    if (hint.contains('转入') || hint.contains('转出') || hint.contains('转账')) {
+    if (hint.contains('转入') ||
+        hint.contains('转出') ||
+        hint.contains('转账') ||
+        hint.contains('余利宝') ||
+        hint.contains('余额宝') ||
+        hint.contains('零钱通') ||
+        hint.contains('理财通')) {
       return accounts.cast<Account?>().firstWhere((item) => item!.id != account.id, orElse: () => null);
     }
     return null;
@@ -465,6 +756,19 @@ class LedgerImportParser {
           return _CategoryMatch(category);
         }
       }
+      final seedId = _seedCategoryId(name, expected);
+      if (seedId != null) {
+        final seeded = pool.where((item) => item.id == seedId);
+        if (seeded.isNotEmpty) return _CategoryMatch(seeded.first);
+      }
+      final mapped = _mapOfficialCategory(name, expected);
+      if (mapped != null) {
+        final matched = pool.where((item) => item.id == mapped || item.name == mapped);
+        if (matched.isNotEmpty) return _CategoryMatch(matched.first);
+      }
+      final contained = pool.where((item) => name.contains(item.name)).toList()
+        ..sort((a, b) => b.name.length.compareTo(a.name.length));
+      if (contained.isNotEmpty) return _CategoryMatch(contained.first);
     }
     final fallbackId = expected == TransactionType.income ? 'income_other' : 'other';
     final fallback = pool.cast<Category?>().firstWhere(
@@ -475,6 +779,43 @@ class LedgerImportParser {
       return _CategoryMatch(fallback, explicit: false);
     }
     return _CategoryMatch(fallback, warning: '分类「$name」不存在，已记为${fallback.name}', explicit: false);
+  }
+
+  String? _seedCategoryId(String raw, TransactionType expected) {
+    const expenseNames = <String, String>{
+      '餐饮': 'food',
+      '交通': 'transport',
+      '日用': 'daily',
+      '购物': 'shopping',
+      '居住': 'housing',
+      '医疗': 'medical',
+      '娱乐': 'fun',
+      '其他': 'other',
+    };
+    const incomeNames = <String, String>{
+      '工资': 'salary',
+      '其他收入': 'income_other',
+    };
+    final map = expected == TransactionType.income ? incomeNames : expenseNames;
+    return map[raw];
+  }
+
+  String? _mapOfficialCategory(String raw, TransactionType expected) {
+    const expenseMap = <String, String>{
+      '餐饮美食': 'food',
+      '交通出行': 'transport',
+      '爱车养车': 'transport',
+      '日用百货': 'daily',
+      '生活服务': 'daily',
+      '文化休闲': 'fun',
+      '家居家装': 'housing',
+      '充值缴费': 'daily',
+    };
+    const incomeMap = <String, String>{
+      '收入': 'income_other',
+    };
+    final map = expected == TransactionType.income ? incomeMap : expenseMap;
+    return map[raw];
   }
 
   String _fingerprint({
@@ -507,6 +848,22 @@ class _CategoryMatch {
   final Category category;
   final String? warning;
   final bool explicit;
+}
+
+class _ImportTradeAnchor {
+  const _ImportTradeAnchor({
+    required this.lineNumber,
+    required this.occurredAt,
+    required this.amountFen,
+    required this.merchant,
+    required this.closed,
+  });
+
+  final int lineNumber;
+  final DateTime occurredAt;
+  final int amountFen;
+  final String merchant;
+  final bool closed;
 }
 
 DateTime? parseImportDate(String raw) {

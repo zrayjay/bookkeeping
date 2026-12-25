@@ -51,7 +51,7 @@ class AddManualEntry {
     }
     if (command.type == TransactionType.transfer &&
         (command.counterAccountId == null || command.counterAccountId == command.accountId)) {
-      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入账户'));
+      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式'));
     }
     final refs = await _validateRefs(
       repository: _repository,
@@ -132,7 +132,7 @@ class UpdateTransaction {
     }
     if (command.type == TransactionType.transfer &&
         (command.counterAccountId == null || command.counterAccountId == command.accountId)) {
-      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入账户'));
+      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式'));
     }
 
     final refs = await _validateRefs(
@@ -174,11 +174,11 @@ Future<AppFailure?> _validateRefs({
 }) async {
   final accounts = await repository.listAccounts();
   if (accounts.every((item) => item.id != accountId)) {
-    return const AppFailure(FailureCode.invalidAccount, '请选择账户');
+    return const AppFailure(FailureCode.invalidAccount, '请选择支付方式');
   }
   if (type == TransactionType.transfer) {
     if (counterAccountId == null || accounts.every((item) => item.id != counterAccountId)) {
-      return const AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入账户');
+      return const AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式');
     }
   }
   final categories = await repository.listCategories();

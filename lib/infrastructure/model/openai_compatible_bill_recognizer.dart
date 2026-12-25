@@ -12,6 +12,8 @@ import '../../domain/capture/entities/recognized_text.dart';
 import '../../domain/capture/parsers/model_bill_mapper.dart';
 import '../../domain/capture/ports/bill_model_recognizer.dart';
 import '../../domain/capture/ports/model_settings_store.dart';
+import 'model_http_error.dart';
+import 'zhipu_endpoint.dart';
 
 class OpenAiCompatibleBillRecognizer implements BillModelRecognizer {
   OpenAiCompatibleBillRecognizer(
@@ -108,34 +110,42 @@ class OpenAiCompatibleBillRecognizer implements BillModelRecognizer {
     required String model,
     required Object userContent,
   }) async {
-    final uri = Uri.parse(_completionsUrl(settingsBaseUrl));
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-      if (apiKey.trim().isNotEmpty) 'Authorization': 'Bearer ${apiKey.trim()}',
-    };
-    final response = await _client
-        .post(
-          uri,
-          headers: headers,
-          body: jsonEncode({
-            'model': model.trim(),
-            'temperature': 0,
-            'messages': [
-              {'role': 'system', 'content': _systemPrompt},
-              {'role': 'user', 'content': userContent},
-            ],
-          }),
-        )
-        .timeout(const Duration(seconds: 45));
-
+    var response = await _postComplete(
+      baseUrl: settingsBaseUrl,
+      apiKey: apiKey,
+      model: model,
+      userContent: userContent,
+    );
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      await AppLog.warn('model', '模型接口返回 ${response.statusCode}');
-      return Failure(
-        AppFailure(
-          FailureCode.modelFailed,
+      var error = ModelHttpError.parse(response.statusCode, utf8.decode(response.bodyBytes));
+      final fallback = error.code == '1113' ? ZhipuEndpoint.codingFallback(settingsBaseUrl) : null;
+      if (fallback != null) {
+        await AppLog.warn('model', '按量接口余额不足，改试编程套餐接口');
+        response = await _postComplete(
+          baseUrl: fallback,
+          apiKey: apiKey,
+          model: model,
+          userContent: userContent,
+        );
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          final settings = await _settingsStore.load();
+          await _settingsStore.save(settings.copyWith(baseUrl: fallback, vendorId: 'zhipu_coding'));
+          await AppLog.info('model', '已改用智谱编程套餐接口');
+        } else {
+          error = ModelHttpError.parse(response.statusCode, utf8.decode(response.bodyBytes));
+        }
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        await AppLog.warn(
+          'model',
           '模型接口返回 ${response.statusCode}',
-        ),
-      );
+          detail: [
+            if (error.code.isNotEmpty) 'code=${error.code}',
+            if (error.message.isNotEmpty) error.message,
+          ].join(' '),
+        );
+        return Failure(AppFailure(FailureCode.modelFailed, error.userMessage));
+      }
     }
 
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
@@ -155,6 +165,31 @@ class OpenAiCompatibleBillRecognizer implements BillModelRecognizer {
       return '请识别这张支付或账单截图，并按约定返回 JSON。';
     }
     return '请识别这张支付或账单截图，并按约定返回 JSON。\n下面是本地 OCR 文本，仅供参考：\n$ocr';
+  }
+
+  Future<http.Response> _postComplete({
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required Object userContent,
+  }) {
+    return _client
+        .post(
+          Uri.parse(_completionsUrl(baseUrl)),
+          headers: {
+            'Content-Type': 'application/json',
+            if (apiKey.trim().isNotEmpty) 'Authorization': 'Bearer ${apiKey.trim()}',
+          },
+          body: jsonEncode({
+            'model': model.trim(),
+            'temperature': 0,
+            'messages': [
+              {'role': 'system', 'content': _systemPrompt},
+              {'role': 'user', 'content': userContent},
+            ],
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
   }
 
   String _completionsUrl(String baseUrl) {

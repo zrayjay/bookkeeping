@@ -26,6 +26,7 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
   bool _loading = true;
   bool _saving = false;
   bool _fetching = false;
+  bool _clearing = false;
   bool _loadFailed = false;
   String _vendorId = ModelVendors.all.first.id;
   String _selectedModel = '';
@@ -57,14 +58,24 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
       final settings = await ref.read(modelSettingsStoreProvider).load();
       if (!mounted) return;
       final vendor = ModelVendors.match(vendorId: settings.vendorId, baseUrl: settings.baseUrl);
+      final baseUrl = settings.baseUrl.isEmpty ? vendor.baseUrl : settings.baseUrl;
+      final cached = await ref.read(modelCatalogCacheProvider).load(
+            vendorId: vendor.id,
+            baseUrl: baseUrl,
+          );
+      if (!mounted) return;
       setState(() {
         _enabled = settings.enabled;
         _vendorId = vendor.id;
-        _baseUrl.text = settings.baseUrl.isEmpty ? vendor.baseUrl : settings.baseUrl;
+        _baseUrl.text = baseUrl;
         _apiKey.text = settings.apiKey;
         _selectedModel = settings.model;
+        _models = cached;
         _loading = false;
       });
+      if (cached.isEmpty) {
+        await _fetchModels(silentIfIncomplete: true);
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -75,61 +86,84 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
     }
   }
 
-  void _selectVendor(ModelVendor vendor) {
+  Future<void> _selectVendor(ModelVendor vendor) async {
     if (vendor.id == _vendorId) return;
+    final baseUrl = vendor.id == ModelVendors.customId ? _baseUrl.text : vendor.baseUrl;
+    final cached = await ref.read(modelCatalogCacheProvider).load(
+          vendorId: vendor.id,
+          baseUrl: baseUrl,
+        );
+    if (!mounted) return;
     setState(() {
       _vendorId = vendor.id;
       if (vendor.id != ModelVendors.customId) {
         _baseUrl.text = vendor.baseUrl;
       }
-      _models = const [];
-      _selectedModel = '';
+      _models = cached;
+      _selectedModel = cached.contains(_selectedModel) ? _selectedModel : '';
       _error = null;
     });
+    if (cached.isEmpty) {
+      await _fetchModels(silentIfIncomplete: true);
+    }
   }
 
-  Future<void> _fetchModels() async {
+  Future<bool> _fetchModels({
+    bool silentIfIncomplete = false,
+  }) async {
     if (_baseUrl.text.trim().isEmpty) {
-      setState(() => _error = '请先选择厂商或填写接口地址');
-      return;
+      if (!silentIfIncomplete) {
+        setState(() => _error = '请先选择厂商或填写接口地址');
+      }
+      return false;
     }
     if (_vendor.apiKeyRequired && _apiKey.text.trim().isEmpty) {
-      setState(() => _error = '请先填写 API Key，再获取模型');
-      return;
+      if (!silentIfIncomplete) {
+        setState(() => _error = '请先填写 API Key，再获取模型');
+      }
+      return false;
     }
     setState(() {
       _fetching = true;
       _error = null;
     });
+    final vendorId = _vendorId;
+    final baseUrl = _baseUrl.text.trim();
     final result = await ref.read(modelCatalogProvider).listModels(
-          baseUrl: _baseUrl.text.trim(),
+          baseUrl: baseUrl,
           apiKey: _apiKey.text.trim(),
         );
-    if (!mounted) return;
-    result.fold(
-      (models) {
-        setState(() {
-          _models = models;
-          _fetching = false;
-          _selectedModel = models.isEmpty ? '' : models.first;
-          if (models.isEmpty) {
-            _error = '没有获取到可用模型';
-          }
-        });
-      },
-      (failure) {
-        setState(() {
-          _fetching = false;
-          _error = failure.message;
-        });
-      },
-    );
+    if (!mounted) return false;
+    if (result.isFailure) {
+      setState(() {
+        _fetching = false;
+        _error = result.failure.message;
+      });
+      return false;
+    }
+    final models = result.requireValue;
+    await ref.read(modelCatalogCacheProvider).save(
+          vendorId: vendorId,
+          baseUrl: baseUrl,
+          models: models,
+        );
+    if (!mounted) return false;
+    setState(() {
+      _models = models;
+      _fetching = false;
+      if (models.isEmpty) {
+        _error = '没有获取到可用模型';
+      } else if (_selectedModel.trim().isEmpty || !models.contains(_selectedModel)) {
+        _selectedModel = models.first;
+      }
+    });
+    return models.isNotEmpty;
   }
 
   Future<void> _pickModel() async {
     if (_models.isEmpty) {
-      setState(() => _error = '请先获取模型列表');
-      return;
+      final fetched = await _fetchModels();
+      if (!fetched || !mounted) return;
     }
     final picked = await showAppBottomSheet<String>(
       context: context,
@@ -140,6 +174,37 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
     );
     if (picked == null || !mounted) return;
     setState(() => _selectedModel = picked);
+  }
+
+  Future<void> _clearCache() async {
+    if (_clearing || _fetching) return;
+    final confirmed = await showAppConfirmDialog(
+      context: context,
+      title: '清除模型缓存',
+      message: '会删除本机保存的模型列表。当前已选模型和 API Key 会保留，下次切换模型时会重新获取。',
+      confirmLabel: '清除',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _clearing = true);
+    try {
+      await ref.read(modelCatalogCacheProvider).clear();
+      await AppLog.info('model', '已清除模型缓存');
+      if (!mounted) return;
+      setState(() {
+        _models = const [];
+        _clearing = false;
+        _error = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('模型缓存已清除')));
+    } catch (error, stack) {
+      await AppLog.error('model', '清除模型缓存失败', error: error, stackTrace: stack);
+      if (!mounted) return;
+      setState(() {
+        _clearing = false;
+        _error = '清除模型缓存失败';
+      });
+    }
   }
 
   Future<void> _save() async {
@@ -191,7 +256,7 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
                   padding: EdgeInsets.fromLTRB(24, 8, 24, 24 + MediaQuery.paddingOf(context).bottom),
                   children: [
                     const Text(
-                      '先选厂商，填好 API Key 后获取模型列表，再选一个用来识别截图。',
+                      '选好厂商并填入 API Key 后，可以直接切换已获取的模型。列表有变化时再点获取模型。',
                       style: TextStyle(color: AppTheme.secondary, height: 1.45),
                     ),
                     const SizedBox(height: 20),
@@ -231,6 +296,15 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
                         );
                       }).toList(),
                     ),
+                    if (_vendorId == 'zhipu' || _vendorId == 'zhipu_coding') ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        _vendorId == 'zhipu_coding'
+                            ? '编程套餐额度走 Coding 接口。标准按量接口不会扣这份额度。'
+                            : '若额度在 GLM Coding Plan，请改选「智谱 Coding」。按量接口会提示余额不足。',
+                        style: const TextStyle(color: AppTheme.secondary, height: 1.4),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     TextField(
                       controller: _baseUrl,
@@ -255,13 +329,22 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
                       outlined: true,
                       expand: true,
                       loading: _fetching,
-                      onPressed: _fetching ? null : _fetchModels,
+                      onPressed: _fetching || _clearing ? null : () => _fetchModels(),
+                    ),
+                    const SizedBox(height: 10),
+                    AppButton(
+                      label: '清除模型缓存',
+                      outlined: true,
+                      expand: true,
+                      destructive: true,
+                      loading: _clearing,
+                      onPressed: _fetching || _clearing ? null : _clearCache,
                     ),
                     const SizedBox(height: 16),
                     _ModelDropdown(
                       value: _selectedModel,
-                      enabled: _models.isNotEmpty,
-                      onTap: _pickModel,
+                      enabled: !_fetching,
+                      onTap: _fetching ? () {} : _pickModel,
                     ),
                     SizedBox(
                       height: 36,
@@ -311,7 +394,7 @@ class _ModelDropdown extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                hasValue ? value : (enabled ? '请选择模型' : '获取模型后可选择'),
+                hasValue ? value : (enabled ? '请选择模型' : '正在获取模型'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/chat/entities/assistant_profile.dart';
+import '../../features/chat/assistant_avatar.dart';
+import '../di/providers.dart';
 import '../theme/app_theme.dart';
 
 double _menuProgress(Animation<double> animation) {
@@ -42,11 +46,15 @@ class QuickRecordMenu extends StatelessWidget {
     required this.animation,
     required this.onRecord,
     required this.onCapture,
+    required this.onCamera,
+    this.onChat,
   });
 
   final Animation<double> animation;
   final VoidCallback onRecord;
   final VoidCallback onCapture;
+  final VoidCallback onCamera;
+  final VoidCallback? onChat;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +72,8 @@ class QuickRecordMenu extends StatelessWidget {
               child: QuickRecordSheet(
                 onRecord: onRecord,
                 onCapture: onCapture,
+                onCamera: onCamera,
+                onChat: onChat,
               ),
             ),
           ),
@@ -73,18 +83,25 @@ class QuickRecordMenu extends StatelessWidget {
   }
 }
 
-class QuickRecordSheet extends StatelessWidget {
+class QuickRecordSheet extends ConsumerWidget {
   const QuickRecordSheet({
     super.key,
     required this.onRecord,
     required this.onCapture,
+    required this.onCamera,
+    this.onChat,
   });
 
   final VoidCallback onRecord;
   final VoidCallback onCapture;
+  final VoidCallback onCamera;
+  final VoidCallback? onChat;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final assistantName = onChat == null
+        ? AssistantProfile.defaultName
+        : (ref.watch(assistantProfileProvider).asData?.value.name ?? AssistantProfile.defaultName);
     return Align(
       alignment: Alignment.bottomCenter,
       child: ConstrainedBox(
@@ -119,7 +136,7 @@ class QuickRecordSheet extends StatelessWidget {
                 const Text(
                   '选择记账方式',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12,
                     color: AppTheme.muted,
                   ),
                 ),
@@ -139,14 +156,144 @@ class QuickRecordSheet extends StatelessWidget {
                       child: _QuickRecordAction(
                         icon: Icons.document_scanner_outlined,
                         title: '截图记账',
-                        subtitle: '识别账单信息',
+                        subtitle: '相册多选识别',
                         onTap: onCapture,
                       ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                _QuickRecordWideAction(
+                  icon: Icons.photo_camera_outlined,
+                  title: '拍照记账',
+                  subtitle: '拍下账单后识别',
+                  onTap: onCamera,
+                ),
+                if (onChat != null) ...[
+                  const SizedBox(height: 10),
+                  _QuickRecordChatAction(onTap: onChat!, name: assistantName),
+                ],
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickRecordWideAction extends StatelessWidget {
+  const _QuickRecordWideAction({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFFF6F8FC),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppTheme.primarySoft,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, color: AppTheme.primary, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickRecordChatAction extends StatelessWidget {
+  const _QuickRecordChatAction({required this.onTap, required this.name});
+
+  final VoidCallback onTap;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFFF6F8FC),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Row(
+            children: [
+              const AssistantAvatar(size: 42),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      '问问账本和收支',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
+            ],
           ),
         ),
       ),
@@ -192,7 +339,7 @@ class _QuickRecordAction extends StatelessWidget {
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 15,
+                  fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: AppTheme.ink,
                 ),
@@ -202,7 +349,7 @@ class _QuickRecordAction extends StatelessWidget {
                 subtitle,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: 11,
                   color: AppTheme.muted,
                 ),
               ),

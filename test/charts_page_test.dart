@@ -37,6 +37,17 @@ void main() {
         occurredAt: DateTime(2026, 11, 3, 8),
       ),
     );
+    await AddManualEntry(repo, clock).call(
+      AddManualEntryCommand(
+        type: TransactionType.expense,
+        amountYuan: '4.00',
+        accountId: 'cash',
+        categoryId: 'transport',
+        merchant: '地铁',
+        note: '',
+        occurredAt: DateTime(2026, 12, 21, 9),
+      ),
+    );
 
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 1;
@@ -62,7 +73,7 @@ void main() {
     expect(find.text('每月明细'), findsOneWidget);
     expect(find.text('12月'), findsWidgets);
     expect(find.text('11月'), findsWidgets);
-    expect(find.text('18.50'), findsWidgets);
+    expect(find.text('22.50'), findsWidgets);
     expect(find.text('6.00'), findsWidgets);
     expect(find.textContaining('点选图表'), findsOneWidget);
 
@@ -75,5 +86,97 @@ void main() {
     expect(find.textContaining('日均'), findsOneWidget);
     expect(find.text('有记账的日期'), findsOneWidget);
     expect(find.text('12/22'), findsWidgets);
+
+    await tester.scrollUntilVisible(find.text('分类占比'), 240);
+    await tester.pumpAndSettle();
+    expect(find.text('分类占比'), findsOneWidget);
+    expect(find.byKey(const Key('category-share-chart')), findsOneWidget);
+    expect(find.text('餐饮'), findsWidgets);
+    expect(find.text('交通'), findsWidgets);
+    expect(find.text('82.2%'), findsWidgets);
+    expect(find.text('17.8%'), findsWidgets);
+
+    await tester.tap(find.text('交通').last);
+    await tester.pumpAndSettle();
+    expect(find.text('17.8%'), findsWidgets);
+    expect(find.text('4.00'), findsWidgets);
+  });
+
+  testWidgets('category pie chart stays clear of the tab bar on a phone viewport', (
+    tester,
+  ) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    final clock = FixedClock(DateTime(2026, 12, 23, 9));
+    for (final entry in [
+      ('food', '18.50'),
+      ('transport', '6.00'),
+      ('daily', '4.20'),
+      ('fun', '3.10'),
+      ('housing', '2.00'),
+      ('other', '1.50'),
+    ]) {
+      await AddManualEntry(repo, clock).call(
+        AddManualEntryCommand(
+          type: TransactionType.expense,
+          amountYuan: entry.$2,
+          accountId: 'cash',
+          categoryId: entry.$1,
+          merchant: entry.$1,
+          note: '',
+          occurredAt: DateTime(2026, 12, 20, 12),
+        ),
+      );
+    }
+
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          modelSettingsStoreProvider.overrideWithValue(
+            InMemoryModelSettingsStore(),
+          ),
+          budgetStoreProvider.overrideWithValue(InMemoryBudgetStore()),
+        ],
+        child: const BookkeepingApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分析'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('分类占比'), 280);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('分类占比'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('category-share-card')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('分类占比'));
+    await tester.pumpAndSettle();
+
+    final chart = tester.getRect(find.byKey(const Key('category-share-chart')));
+    final card = tester.getRect(find.byKey(const Key('category-share-card')));
+    final headerBottom = tester.getRect(find.text('年')).bottom;
+    final tabTop = tester.getRect(find.text('分析').last).top;
+    final viewHeight =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+
+    expect(chart.top, greaterThan(headerBottom));
+    expect(chart.bottom, lessThan(tabTop));
+    expect(chart.height, greaterThan(140));
+    expect(card.bottom, lessThan(tabTop));
+    expect(card.bottom, lessThan(viewHeight));
+    expect(find.text('居住'), findsOneWidget);
+    expect(tester.getRect(find.text('居住')).bottom, lessThan(tabTop));
+
+    final otherRow = tester.getRect(find.text('其他').last);
+    expect(otherRow.top, greaterThanOrEqualTo(chart.bottom));
+    expect(find.text('分类占比'), findsOneWidget);
+    expect(tester.getRect(find.text('分类占比')).top, greaterThan(headerBottom));
   });
 }

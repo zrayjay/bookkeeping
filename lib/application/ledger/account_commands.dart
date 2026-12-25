@@ -19,16 +19,16 @@ class SaveAccount {
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
-      return const Failure(AppFailure(FailureCode.invalidAccount, '请填写账户名称'));
+      return const Failure(AppFailure(FailureCode.invalidAccount, '请填写支付方式名称'));
     }
     if (trimmed.length > 12) {
-      return const Failure(AppFailure(FailureCode.invalidAccount, '账户名称最多 12 个字'));
+      return const Failure(AppFailure(FailureCode.invalidAccount, '支付方式名称最多 12 个字'));
     }
 
     final accounts = await _repository.listAccounts();
     final duplicated = accounts.any((item) => item.name == trimmed && item.id != id);
     if (duplicated) {
-      return const Failure(AppFailure(FailureCode.invalidAccount, '已有同名账户'));
+      return const Failure(AppFailure(FailureCode.invalidAccount, '已有同名支付方式'));
     }
 
     if (id == null) {
@@ -41,13 +41,13 @@ class SaveAccount {
         sortOrder: sortOrder,
       );
       await _repository.saveAccount(created);
-      await AppLog.info('account', '新增账户 $trimmed');
+      await AppLog.info('account', '新增支付方式 $trimmed');
       return Success(created);
     }
 
     final existing = accounts.where((item) => item.id == id);
     if (existing.isEmpty) {
-      return const Failure(AppFailure(FailureCode.notFound, '账户不存在'));
+      return const Failure(AppFailure(FailureCode.notFound, '支付方式不存在'));
     }
     final current = existing.first;
     final updated = Account(
@@ -56,7 +56,7 @@ class SaveAccount {
       sortOrder: current.sortOrder,
     );
     await _repository.saveAccount(updated);
-    await AppLog.info('account', '重命名账户 $trimmed');
+    await AppLog.info('account', '重命名支付方式 $trimmed');
     return Success(updated);
   }
 }
@@ -70,10 +70,10 @@ class DeleteAccount {
     final accounts = await _repository.listAccounts();
     final existing = accounts.where((item) => item.id == id);
     if (existing.isEmpty) {
-      return const Failure(AppFailure(FailureCode.notFound, '账户不存在'));
+      return const Failure(AppFailure(FailureCode.notFound, '支付方式不存在'));
     }
     if (accounts.length <= 1) {
-      return const Failure(AppFailure(FailureCode.invalidAccount, '至少保留一个账户'));
+      return const Failure(AppFailure(FailureCode.invalidAccount, '至少保留一个支付方式'));
     }
     final current = existing.first;
     if (accounts.length <= 2) {
@@ -86,12 +86,12 @@ class DeleteAccount {
           ) ||
           drafts.any((draft) => draft.counterAccountId == id || (draft.type == TransactionType.transfer && draft.accountId == id));
       if (blocked) {
-        return const Failure(AppFailure(FailureCode.invalidAccount, '还有转账用到这个账户，请先保留至少两个账户'));
+        return const Failure(AppFailure(FailureCode.invalidAccount, '还有转账用到这个支付方式，请先保留至少两个支付方式'));
       }
     }
     final replacement = _replacementFor(current, accounts);
     await _repository.deleteAccount(id, replacementId: replacement.id);
-    await AppLog.info('account', '删除账户 ${current.name}');
+    await AppLog.info('account', '删除支付方式 ${current.name}');
     return const Success(null);
   }
 
@@ -114,11 +114,11 @@ class ReorderAccounts {
     final accounts = await _repository.listAccounts()
       ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     if (orderedIds.length != accounts.length || orderedIds.toSet().length != orderedIds.length) {
-      return const Failure(AppFailure(FailureCode.invalidAccount, '账户排序无效'));
+      return const Failure(AppFailure(FailureCode.invalidAccount, '支付方式排序无效'));
     }
     final byId = {for (final item in accounts) item.id: item};
     if (orderedIds.any((id) => !byId.containsKey(id))) {
-      return const Failure(AppFailure(FailureCode.invalidAccount, '账户排序无效'));
+      return const Failure(AppFailure(FailureCode.invalidAccount, '支付方式排序无效'));
     }
     final slots = accounts.map((item) => item.sortOrder).toList();
     for (var i = 0; i < orderedIds.length; i++) {

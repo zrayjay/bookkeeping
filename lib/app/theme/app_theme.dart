@@ -67,8 +67,9 @@ class AppTheme {
           color: ink,
         ),
         titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ink),
-        bodyMedium: TextStyle(fontSize: 15, height: 1.45, color: ink),
-        bodySmall: TextStyle(fontSize: 12, height: 1.4, color: secondary),
+        bodyLarge: TextStyle(fontSize: 14, height: 1.45, color: ink),
+        bodyMedium: TextStyle(fontSize: 14, height: 1.45, color: ink),
+        bodySmall: TextStyle(fontSize: 11, height: 1.4, color: secondary),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: canvas,

@@ -105,7 +105,11 @@ class LanBackupClient {
           return const Failure(AppFailure(FailureCode.migrationFailed, '备份文件超过 20 MB'));
         }
       }
-      return Success(builder.takeBytes());
+      final bytes = builder.takeBytes();
+      if (bytes.isEmpty) {
+        return const Failure(AppFailure(FailureCode.migrationFailed, '备份文件是空的'));
+      }
+      return Success(bytes);
     } on AppFailure catch (failure) {
       return Failure(failure);
     } catch (_) {
@@ -128,13 +132,24 @@ Future<String?> findLanIPv4() async {
       candidates.add(addr.address);
     }
   }
-  candidates.sort((a, b) => _lanScore(a).compareTo(_lanScore(b)));
+  final privateLan = candidates.where(_isPrivateLan).toList()
+    ..sort((a, b) => _lanScore(a).compareTo(_lanScore(b)));
+  if (privateLan.isNotEmpty) return privateLan.first;
   return candidates.isEmpty ? null : candidates.first;
+}
+
+bool _isPrivateLan(String ip) {
+  if (ip.startsWith('192.168.') || ip.startsWith('10.')) return true;
+  if (!ip.startsWith('172.')) return false;
+  final parts = ip.split('.');
+  if (parts.length < 2) return false;
+  final second = int.tryParse(parts[1]) ?? -1;
+  return second >= 16 && second <= 31;
 }
 
 int _lanScore(String ip) {
   if (ip.startsWith('192.168.')) return 0;
   if (ip.startsWith('10.')) return 1;
-  if (ip.startsWith('172.')) return 2;
+  if (_isPrivateLan(ip)) return 2;
   return 3;
 }

@@ -65,7 +65,7 @@ class _LogsPageState extends ConsumerState<LogsPage> {
             children: [
               Text(
                 '只保留最近 ${LogLimits.maxLines} 条，文件不超过 ${LogLimits.maxFileBytes ~/ 1024} KB。超出后会丢掉最旧记录。',
-                style: const TextStyle(fontSize: 12, color: AppTheme.muted, height: 1.4),
+                style: const TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.4),
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -184,19 +184,19 @@ class _LogTile extends StatelessWidget {
                   ),
                   child: Text(
                     entry.level.label,
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     entry.tag,
-                    style: const TextStyle(fontSize: 12, color: AppTheme.muted),
+                    style: const TextStyle(fontSize: 11, color: AppTheme.muted),
                   ),
                 ),
                 Text(
                   DateFormat('MM-dd HH:mm:ss').format(entry.time),
-                  style: const TextStyle(fontSize: 11, color: AppTheme.muted),
+                  style: const TextStyle(fontSize: 10, color: AppTheme.muted),
                 ),
               ],
             ),
@@ -208,7 +208,7 @@ class _LogTile extends StatelessWidget {
                 entry.detail!,
                 maxLines: 6,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: AppTheme.secondary, height: 1.35),
+                style: const TextStyle(fontSize: 11, color: AppTheme.secondary, height: 1.35),
               ),
             ],
           ],

@@ -290,7 +290,7 @@ class _AppConfirmDialogState extends State<AppConfirmDialog> {
                     Text(
                       _error!,
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: colors.danger),
+                      style: TextStyle(fontSize: 12, color: colors.danger),
                     ),
                   ],
                   const SizedBox(height: 20),

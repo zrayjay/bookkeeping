@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 
+import '../../core/error/app_failure.dart';
 import '../../domain/migration/ledger_backup.dart';
 
 class DeviceBackupFilePicker implements BackupFilePicker {
@@ -19,7 +20,7 @@ class DeviceBackupFilePicker implements BackupFilePicker {
     final file = result.files.single;
     final bytes = file.bytes ?? await _readPath(file.path);
     if (bytes == null) {
-      return null;
+      throw const AppFailure(FailureCode.migrationFailed, '无法读取所选备份文件');
     }
     return PickedBackupFile(name: file.name, bytes: bytes);
   }

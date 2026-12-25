@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/error/app_failure.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/result/result.dart';
+import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/repositories/ledger_repository.dart';
@@ -17,6 +18,7 @@ class SaveCategory {
     String? id,
     required String name,
     required TransactionType type,
+    String? iconKey,
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
@@ -37,6 +39,14 @@ class SaveCategory {
       return const Failure(AppFailure(FailureCode.invalidCategory, '已有同名分类'));
     }
 
+    final resolvedIcon = _resolveIconKey(
+      iconKey,
+      fallback: defaultIconKeyForCategory(id, income: type == TransactionType.income),
+    );
+    if (resolvedIcon == null) {
+      return const Failure(AppFailure(FailureCode.invalidCategory, '请选择分类图标'));
+    }
+
     if (id == null) {
       final sortOrder = categories.isEmpty
           ? 1
@@ -46,6 +56,7 @@ class SaveCategory {
         name: trimmed,
         type: type,
         sortOrder: sortOrder,
+        iconKey: resolvedIcon,
       );
       await _repository.saveCategory(created);
       await AppLog.info('category', '新增分类 $trimmed');
@@ -62,6 +73,11 @@ class SaveCategory {
       name: trimmed,
       type: current.type,
       sortOrder: current.sortOrder,
+      iconKey: iconKey == null
+          ? (current.iconKey.isEmpty
+              ? defaultIconKeyForCategory(current.id, income: current.type == TransactionType.income)
+              : current.iconKey)
+          : resolvedIcon,
     );
     await _repository.saveCategory(updated);
     await AppLog.info('category', '重命名分类 $trimmed');
@@ -129,9 +145,22 @@ class ReorderCategories {
       final item = byId[orderedIds[i]]!;
       if (item.sortOrder == slots[i]) continue;
       await _repository.saveCategory(
-        Category(id: item.id, name: item.name, type: item.type, sortOrder: slots[i]),
+        Category(
+          id: item.id,
+          name: item.name,
+          type: item.type,
+          sortOrder: slots[i],
+          iconKey: item.iconKey,
+        ),
       );
     }
     return const Success(null);
   }
+}
+
+String? _resolveIconKey(String? iconKey, {required String fallback}) {
+  final value = (iconKey ?? fallback).trim();
+  if (value.isEmpty) return fallback;
+  if (!isKnownCategoryIcon(value)) return null;
+  return value;
 }

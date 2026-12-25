@@ -236,7 +236,7 @@ class LoadMoreFooter extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Center(
-          child: Text('没有更多了', style: TextStyle(fontSize: 12, color: theme.muted)),
+          child: Text('没有更多了', style: TextStyle(fontSize: 11, color: theme.muted)),
         ),
       );
     }

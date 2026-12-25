@@ -59,11 +59,13 @@ class ImportPreview {
     required this.fileName,
     required this.sourceLabel,
     required this.rows,
+    this.notice,
   });
 
   final String fileName;
   final String sourceLabel;
   final List<ImportPreviewRow> rows;
+  final String? notice;
 
   int get readyCount => rows.where((row) => row.status == ImportRowStatus.ready).length;
   int get skippedCount => rows.where((row) => row.status == ImportRowStatus.skipped).length;

@@ -21,7 +21,7 @@ void main() {
 
     final duplicated = await save.call(name: '信用卡');
     expect(duplicated.isFailure, isTrue);
-    expect(duplicated.failure.message, '已有同名账户');
+    expect(duplicated.failure.message, '已有同名支付方式');
   });
 
   test('renames an account and keeps its id', () async {
@@ -57,7 +57,7 @@ void main() {
     }
     final deleted = await DeleteAccount(repo).call('cash');
     expect(deleted.isFailure, isTrue);
-    expect(deleted.failure.message, '至少保留一个账户');
+    expect(deleted.failure.message, '至少保留一个支付方式');
   });
 
   test('reorders accounts', () async {

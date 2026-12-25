@@ -53,10 +53,12 @@ void main() {
     expect(find.text('发送到另一台手机'), findsOneWidget);
     expect(find.text('从另一台手机接收'), findsOneWidget);
     expect(find.textContaining('Android 和 iOS'), findsOneWidget);
+    expect(find.textContaining('支付方式'), findsOneWidget);
 
     await tester.tap(find.text('选择备份文件'));
     await tester.pumpAndSettle();
     expect(find.text('from-ios.json'), findsOneWidget);
+    expect(find.textContaining('支付方式 4 个'), findsOneWidget);
     expect(find.text('恢复这份备份'), findsOneWidget);
   });
 }

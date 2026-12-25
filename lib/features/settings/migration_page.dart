@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../core/error/app_failure.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/migration/ledger_backup.dart';
@@ -56,8 +57,8 @@ class _MigrationPageState extends ConsumerState<MigrationPage> {
                     Text('手机之间可以直接迁移', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                     SizedBox(height: 8),
                     Text(
-                      '两台手机连接同一个 Wi-Fi，或由其中一台打开热点后，旧手机发送、新手机扫码即可接收。Android 和 iOS 可以互相迁移。文件里包含账单、分类、账户、待确认、预算和模型配置。API Key 不会传输，恢复后需要重新填写。',
-                      style: TextStyle(fontSize: 13, color: AppTheme.secondary, height: 1.45),
+                      '两台手机连接同一个 Wi-Fi，或由其中一台打开热点后，旧手机发送、新手机扫码即可接收。Android 和 iOS 可以互相迁移。文件里包含账单、分类、支付方式、待确认、预算和模型配置。API Key 不会传输，恢复后需要重新填写。',
+                      style: TextStyle(fontSize: 12, color: AppTheme.secondary, height: 1.45),
                     ),
                   ],
                 ),
@@ -189,6 +190,9 @@ class _MigrationPageState extends ConsumerState<MigrationPage> {
         return;
       }
       setState(() => _preview = preview.requireValue);
+    } on AppFailure catch (failure) {
+      if (!mounted) return;
+      setState(() => _error = failure.message);
     } catch (error, stack) {
       await AppLog.error('migration', '读取备份失败', error: error, stackTrace: stack);
       if (!mounted) return;
@@ -204,7 +208,7 @@ class _MigrationPageState extends ConsumerState<MigrationPage> {
     final confirmed = await showAppConfirmDialog(
       context: context,
       title: '恢复备份',
-      message: '恢复后会替换当前账本、分类、预算和模型配置。这个操作不能撤销。',
+      message: '恢复后会替换当前账本、分类、支付方式、预算和模型配置。这个操作不能撤销。',
       confirmLabel: '恢复',
       destructive: true,
     );
@@ -251,14 +255,14 @@ class _PreviewCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               '来自 $platform · ${DateFormat('yyyy-MM-dd HH:mm').format(backup.exportedAt.toLocal())}',
-              style: const TextStyle(fontSize: 12, color: AppTheme.muted),
+              style: const TextStyle(fontSize: 11, color: AppTheme.muted),
             ),
             const SizedBox(height: 10),
-            Text('账单 ${preview.transactionCount} 笔 · 分类 ${preview.categoryCount} 个 · 待确认 ${preview.draftCount} 条'),
+            Text('账单 ${preview.transactionCount} 笔 · 分类 ${preview.categoryCount} 个 · 支付方式 ${preview.accountCount} 个 · 待确认 ${preview.draftCount} 条'),
             const SizedBox(height: 4),
             Text(
               '预算 ${(backup.budgetFen / 100).toStringAsFixed(2)} 元',
-              style: const TextStyle(fontSize: 12, color: AppTheme.secondary),
+              style: const TextStyle(fontSize: 11, color: AppTheme.secondary),
             ),
           ],
         ),

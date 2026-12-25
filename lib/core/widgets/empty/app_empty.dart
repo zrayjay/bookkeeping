@@ -10,6 +10,7 @@ class AppEmpty extends StatelessWidget {
     required this.message,
     this.actionLabel,
     this.onAction,
+    this.leading,
   });
 
   final IconData icon;
@@ -17,6 +18,7 @@ class AppEmpty extends StatelessWidget {
   final String message;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -27,15 +29,16 @@ class AppEmpty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: theme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Icon(icon, size: 26, color: theme.primary),
-            ),
+            leading ??
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: theme.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Icon(icon, size: 26, color: theme.primary),
+                ),
             const SizedBox(height: 14),
             Text(
               title,
@@ -45,7 +48,7 @@ class AppEmpty extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, height: 1.4, color: theme.secondary),
+              style: TextStyle(fontSize: 11, height: 1.4, color: theme.secondary),
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 16),

@@ -1,11 +1,32 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../application/capture/capture_batch.dart';
 import '../../application/capture/capture_commands.dart';
+import '../../application/chat/assistant_profile_commands.dart';
+import '../../application/chat/chat_commands.dart';
+import '../../application/chat/chat_faq_commands.dart';
+import '../../application/chat/chat_pending_executor.dart';
+import '../../application/chat/ledger_chat_query.dart';
+import '../../application/chat/ledger_chat_analysis.dart';
+import '../../application/chat/skills/account_skill.dart';
+import '../../application/chat/skills/analysis_skill.dart';
+import '../../application/chat/skills/annual_bill_skill.dart';
+import '../../application/chat/skills/assistant_skill.dart';
+import '../../application/chat/skills/asset_skill.dart';
+import '../../application/chat/skills/budget_skill.dart';
+import '../../application/chat/skills/catalog_skill.dart';
+import '../../application/chat/skills/chat_skill_registry.dart';
+import '../../application/chat/skills/faq_skill.dart';
+import '../../application/chat/skills/image_record_skill.dart';
+import '../../application/chat/skills/inbox_skill.dart';
+import '../../application/chat/skills/ledger_query_skill.dart';
+import '../../application/chat/skills/ledger_record_skill.dart';
 import '../../application/ledger/account_commands.dart';
 import '../../application/ledger/category_commands.dart';
 import '../../application/ledger/import_commands.dart';
 import '../../application/ledger/ledger_commands.dart';
 import '../../application/migration/migration_commands.dart';
+import '../../application/update/update_commands.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/logging/log_entry.dart';
 import '../../core/time/clock.dart';
@@ -21,17 +42,36 @@ import '../../domain/migration/ledger_backup.dart';
 import '../../domain/capture/entities/model_settings.dart';
 import '../../domain/capture/ports/bill_model_recognizer.dart';
 import '../../domain/capture/ports/model_catalog.dart';
+import '../../domain/capture/ports/model_catalog_cache.dart';
 import '../../domain/capture/ports/model_settings_store.dart';
+import '../../domain/chat/entities/assistant_profile.dart';
+import '../../domain/chat/entities/chat_skill.dart';
+import '../../domain/chat/entities/chat_faq.dart';
+import '../../domain/chat/ports/assistant_profile_store.dart';
+import '../../domain/chat/ports/chat_faq_store.dart';
+import '../../domain/chat/ports/chat_history_store.dart';
+import '../../domain/chat/ports/chat_skill_store.dart';
+import '../../domain/chat/ports/model_chat_client.dart';
+import '../../domain/update/ports/release_catalog.dart';
+import '../../domain/update/ports/update_installer.dart';
 import '../../infrastructure/files/local_capture_file_store.dart';
 import '../../infrastructure/import/device_import_file_picker.dart';
 import '../../infrastructure/migration/device_backup_file_picker.dart';
 import '../../infrastructure/model/openai_compatible_bill_recognizer.dart';
+import '../../infrastructure/model/openai_compatible_chat_client.dart';
 import '../../infrastructure/model/openai_compatible_model_catalog.dart';
 import '../../infrastructure/ocr/mlkit_text_recognizer.dart';
 import '../../infrastructure/persistence/app_database.dart';
 import '../../infrastructure/persistence/sqlite_ledger_repository.dart';
 import '../../infrastructure/settings/budget_store.dart';
+import '../../infrastructure/settings/device_chat_history_store.dart';
+import '../../infrastructure/settings/device_assistant_profile_store.dart';
+import '../../infrastructure/settings/device_chat_faq_store.dart';
+import '../../infrastructure/settings/device_chat_skill_store.dart';
+import '../../infrastructure/settings/device_model_catalog_cache.dart';
 import '../../infrastructure/settings/device_model_settings_store.dart';
+import '../../infrastructure/update/device_update_installer.dart';
+import '../../infrastructure/update/github_release_catalog.dart';
 
 final clockProvider = Provider<Clock>((ref) => const SystemClock());
 
@@ -78,8 +118,125 @@ final billModelRecognizerProvider = Provider<BillModelRecognizer>((ref) {
   return OpenAiCompatibleBillRecognizer(ref.watch(modelSettingsStoreProvider));
 });
 
+final modelChatClientProvider = Provider<ModelChatClient>((ref) {
+  return OpenAiCompatibleChatClient(ref.watch(modelSettingsStoreProvider));
+});
+
+final chatSkillStoreProvider = Provider<ChatSkillStore>((ref) {
+  return DeviceChatSkillStore();
+});
+
+final chatHistoryStoreProvider = Provider<ChatHistoryStore>((ref) {
+  return DeviceChatHistoryStore(clock: ref.watch(clockProvider));
+});
+
+final chatFaqStoreProvider = Provider<ChatFaqStore>((ref) {
+  return DeviceChatFaqStore();
+});
+
+final assistantProfileStoreProvider = Provider<AssistantProfileStore>((ref) {
+  return DeviceAssistantProfileStore();
+});
+
+final assistantProfileTickProvider =
+    NotifierProvider<AssistantProfileTick, int>(AssistantProfileTick.new);
+
+class AssistantProfileTick extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final assistantProfileProvider = FutureProvider<AssistantProfile>((ref) async {
+  ref.watch(assistantProfileTickProvider);
+  return ref.watch(assistantProfileStoreProvider).load();
+});
+
+final saveAssistantNameProvider = Provider((ref) {
+  return SaveAssistantName(ref.watch(assistantProfileStoreProvider));
+});
+
+final resetAssistantNameProvider = Provider((ref) {
+  return ResetAssistantName(ref.watch(assistantProfileStoreProvider));
+});
+
+final chatFaqTickProvider = NotifierProvider<ChatFaqTick, int>(ChatFaqTick.new);
+
+class ChatFaqTick extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final chatFaqsProvider = FutureProvider<List<ChatFaq>>((ref) async {
+  ref.watch(chatFaqTickProvider);
+  return ref.watch(chatFaqStoreProvider).load();
+});
+
+final saveChatFaqProvider = Provider((ref) {
+  return SaveChatFaq(ref.watch(chatFaqStoreProvider));
+});
+
+final deleteChatFaqProvider = Provider((ref) {
+  return DeleteChatFaq(ref.watch(chatFaqStoreProvider));
+});
+
+final reorderChatFaqsProvider = Provider((ref) {
+  return ReorderChatFaqs(ref.watch(chatFaqStoreProvider));
+});
+
+final resetChatFaqsProvider = Provider((ref) {
+  return ResetChatFaqs(ref.watch(chatFaqStoreProvider));
+});
+
+final chatSkillTickProvider = NotifierProvider<ChatSkillTick, int>(
+  ChatSkillTick.new,
+);
+
+class ChatSkillTick extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final enabledChatSkillsProvider = FutureProvider<List<ChatSkill>>((ref) async {
+  ref.watch(chatSkillTickProvider);
+  final disabled = await ref.watch(chatSkillStoreProvider).loadDisabledIds();
+  return [
+    for (final skill in ChatSkillCatalog.all)
+      if (!disabled.contains(skill.id)) skill,
+  ];
+});
+
 final modelCatalogProvider = Provider<ModelCatalog>((ref) {
   return OpenAiCompatibleModelCatalog();
+});
+
+final modelCatalogCacheProvider = Provider<ModelCatalogCache>((ref) {
+  return DeviceModelCatalogCache();
+});
+
+final releaseCatalogProvider = Provider<ReleaseCatalog>((ref) {
+  return GithubReleaseCatalog();
+});
+
+final updateInstallerProvider = Provider<UpdateInstaller>((ref) {
+  return DeviceUpdateInstaller();
+});
+
+final checkAppUpdateProvider = Provider((ref) {
+  return CheckAppUpdate(ref.watch(releaseCatalogProvider));
+});
+
+final downloadAppUpdateProvider = Provider((ref) {
+  return DownloadAppUpdate(ref.watch(updateInstallerProvider));
+});
+
+final installAppUpdateProvider = Provider((ref) {
+  return InstallAppUpdate(ref.watch(updateInstallerProvider));
 });
 
 final budgetStoreProvider = Provider((ref) => BudgetStore());
@@ -95,11 +252,17 @@ final modelSettingsProvider = FutureProvider<ModelSettings>((ref) async {
 });
 
 final addManualEntryProvider = Provider((ref) {
-  return AddManualEntry(ref.watch(ledgerRepositoryProvider), ref.watch(clockProvider));
+  return AddManualEntry(
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
 });
 
 final queryLedgerProvider = Provider((ref) {
-  return QueryLedger(ref.watch(ledgerRepositoryProvider), ref.watch(clockProvider));
+  return QueryLedger(
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
 });
 
 final ingestCaptureProvider = Provider((ref) {
@@ -113,8 +276,92 @@ final ingestCaptureProvider = Provider((ref) {
   );
 });
 
+final ingestCaptureBatchProvider = Provider((ref) {
+  return IngestCaptureBatch(ref.watch(ingestCaptureProvider));
+});
+
+final chatSkillRegistryProvider = Provider((ref) {
+  final repository = ref.watch(ledgerRepositoryProvider);
+  final clock = ref.watch(clockProvider);
+  final query = LedgerChatQuery(repository, clock);
+  final analysis = LedgerChatAnalysis(repository, clock);
+  return ChatSkillRegistry([
+    LedgerQuerySkill(query),
+    LedgerRecordSkill(
+      repository: repository,
+      addManualEntry: ref.watch(addManualEntryProvider),
+      updateTransaction: ref.watch(updateTransactionProvider),
+      clock: clock,
+      query: query,
+    ),
+    AssetSkill(repository: repository),
+    AccountSkill(
+      repository: repository,
+      saveAccount: ref.watch(saveAccountProvider),
+      reorderAccounts: ref.watch(reorderAccountsProvider),
+    ),
+    BudgetSkill(
+      repository: repository,
+      budgetStore: ref.watch(budgetStoreProvider),
+      clock: clock,
+    ),
+    CatalogSkill(
+      repository: repository,
+      saveCategory: ref.watch(saveCategoryProvider),
+      reorderCategories: ref.watch(reorderCategoriesProvider),
+    ),
+    AnalysisSkill(analysis),
+    AnnualBillSkill(analysis),
+    InboxSkill(
+      repository: repository,
+      confirmDraft: ref.watch(confirmDraftProvider),
+      updateDraft: ref.watch(updateDraftProvider),
+      clock: clock,
+    ),
+    ImageRecordSkill(),
+    FaqSkill(
+      store: ref.watch(chatFaqStoreProvider),
+      saveFaq: ref.watch(saveChatFaqProvider),
+      reorderFaqs: ref.watch(reorderChatFaqsProvider),
+    ),
+    AssistantSkill(
+      store: ref.watch(assistantProfileStoreProvider),
+      saveName: ref.watch(saveAssistantNameProvider),
+    ),
+  ]);
+});
+
+final chatWithLedgerProvider = Provider((ref) {
+  return ChatWithLedger(
+    repository: ref.watch(ledgerRepositoryProvider),
+    settingsStore: ref.watch(modelSettingsStoreProvider),
+    chatClient: ref.watch(modelChatClientProvider),
+    registry: ref.watch(chatSkillRegistryProvider),
+    skillStore: ref.watch(chatSkillStoreProvider),
+    ingestCapture: ref.watch(ingestCaptureProvider),
+    ingestCaptureBatch: ref.watch(ingestCaptureBatchProvider),
+    profileStore: ref.watch(assistantProfileStoreProvider),
+    pendingExecutor: ChatPendingExecutor(
+      repository: ref.watch(ledgerRepositoryProvider),
+      deleteTransaction: ref.watch(deleteTransactionProvider),
+      discardDraft: ref.watch(discardDraftProvider),
+      deleteCategory: ref.watch(deleteCategoryProvider),
+      deleteAccount: ref.watch(deleteAccountProvider),
+      budgetStore: ref.watch(budgetStoreProvider),
+      clock: ref.watch(clockProvider),
+      deleteFaq: ref.watch(deleteChatFaqProvider),
+      resetFaqs: ref.watch(resetChatFaqsProvider),
+      resetAssistantName: ref.watch(resetAssistantNameProvider),
+    ),
+    clock: ref.watch(clockProvider),
+  );
+});
+
 final confirmDraftProvider = Provider((ref) {
-  return ConfirmDraft(ref.watch(ledgerRepositoryProvider), ref.watch(clockProvider));
+  return ConfirmDraft(
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
 });
 
 final updateDraftProvider = Provider((ref) {
@@ -126,7 +373,10 @@ final discardDraftProvider = Provider((ref) {
 });
 
 final updateTransactionProvider = Provider((ref) {
-  return UpdateTransaction(ref.watch(ledgerRepositoryProvider), ref.watch(clockProvider));
+  return UpdateTransaction(
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
 });
 
 final deleteTransactionProvider = Provider((ref) {
@@ -162,11 +412,17 @@ final importFilePickerProvider = Provider<ImportFilePicker>((ref) {
 });
 
 final previewLedgerImportProvider = Provider((ref) {
-  return PreviewLedgerImport(ref.watch(ledgerRepositoryProvider), ref.watch(clockProvider));
+  return PreviewLedgerImport(
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
 });
 
 final commitLedgerImportProvider = Provider((ref) {
-  return CommitLedgerImport(ref.watch(ledgerRepositoryProvider), ref.watch(clockProvider));
+  return CommitLedgerImport(
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
 });
 
 final backupFilePickerProvider = Provider<BackupFilePicker>((ref) {
@@ -217,7 +473,9 @@ final categoriesProvider = FutureProvider<List<Category>>((ref) async {
   return repo.listCategories();
 });
 
-final selectedMonthProvider = NotifierProvider<SelectedMonth, DateTime>(SelectedMonth.new);
+final selectedMonthProvider = NotifierProvider<SelectedMonth, DateTime>(
+  SelectedMonth.new,
+);
 
 class SelectedMonth extends Notifier<DateTime> {
   @override
@@ -242,7 +500,9 @@ final summaryProvider = FutureProvider<LedgerSummary>((ref) async {
   return ref.watch(queryLedgerProvider).summary(month: month);
 });
 
-final transactionsProvider = FutureProvider<List<LedgerTransaction>>((ref) async {
+final transactionsProvider = FutureProvider<List<LedgerTransaction>>((
+  ref,
+) async {
   ref.watch(ledgerTickProvider);
   final repo = ref.watch(ledgerRepositoryProvider);
   await repo.ensureSeeded();

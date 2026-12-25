@@ -6,6 +6,7 @@ import '../../core/logging/app_log.dart';
 import '../../app/theme/app_overlay_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/app_toast.dart';
 import '../../core/widgets/error/app_error.dart';
 import '../../core/widgets/loading/button_loading.dart';
 import '../../core/widgets/loading/page_loading.dart';
@@ -58,7 +59,8 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
       final settings = await ref.read(modelSettingsStoreProvider).load();
       if (!mounted) return;
       final vendor = ModelVendors.match(vendorId: settings.vendorId, baseUrl: settings.baseUrl);
-      final baseUrl = settings.baseUrl.isEmpty ? vendor.baseUrl : settings.baseUrl;
+      final policy = ref.read(modelEndpointPolicyProvider);
+      final baseUrl = settings.baseUrl.isEmpty ? policy.defaultBaseUrl(vendor) : settings.baseUrl;
       final cached = await ref.read(modelCatalogCacheProvider).load(
             vendorId: vendor.id,
             baseUrl: baseUrl,
@@ -88,7 +90,10 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
 
   Future<void> _selectVendor(ModelVendor vendor) async {
     if (vendor.id == _vendorId) return;
-    final baseUrl = vendor.id == ModelVendors.customId ? _baseUrl.text : vendor.baseUrl;
+    final policy = ref.read(modelEndpointPolicyProvider);
+    final baseUrl = vendor.id == ModelVendors.customId
+        ? _baseUrl.text
+        : policy.defaultBaseUrl(vendor);
     final cached = await ref.read(modelCatalogCacheProvider).load(
           vendorId: vendor.id,
           baseUrl: baseUrl,
@@ -97,7 +102,7 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
     setState(() {
       _vendorId = vendor.id;
       if (vendor.id != ModelVendors.customId) {
-        _baseUrl.text = vendor.baseUrl;
+        _baseUrl.text = policy.defaultBaseUrl(vendor);
       }
       _models = cached;
       _selectedModel = cached.contains(_selectedModel) ? _selectedModel : '';
@@ -111,9 +116,10 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
   Future<bool> _fetchModels({
     bool silentIfIncomplete = false,
   }) async {
-    if (_baseUrl.text.trim().isEmpty) {
+    final endpointError = ref.read(modelEndpointPolicyProvider).validate(_baseUrl.text);
+    if (endpointError != null) {
       if (!silentIfIncomplete) {
-        setState(() => _error = '请先选择厂商或填写接口地址');
+        setState(() => _error = endpointError);
       }
       return false;
     }
@@ -196,7 +202,7 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
         _clearing = false;
         _error = null;
       });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('模型缓存已清除')));
+      showAppToast(context, '模型缓存已清除', tone: AppToastTone.success);
     } catch (error, stack) {
       await AppLog.error('model', '清除模型缓存失败', error: error, stackTrace: stack);
       if (!mounted) return;
@@ -221,6 +227,11 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
     }
     if (_enabled && !settings.isReady) {
       setState(() => _error = '开启模型识别前，请先获取并选择模型');
+      return;
+    }
+    final endpointError = ref.read(modelEndpointPolicyProvider).validate(settings.baseUrl);
+    if (_enabled && endpointError != null) {
+      setState(() => _error = endpointError);
       return;
     }
     setState(() {
@@ -296,6 +307,13 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
                         );
                       }).toList(),
                     ),
+                    if (_vendorId == 'ollama') ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        ref.read(platformCapabilitiesProvider).ollamaAddressHint,
+                        style: const TextStyle(color: AppTheme.secondary, height: 1.4),
+                      ),
+                    ],
                     if (_vendorId == 'zhipu' || _vendorId == 'zhipu_coding') ...[
                       const SizedBox(height: 10),
                       Text(

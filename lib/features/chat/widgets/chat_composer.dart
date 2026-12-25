@@ -146,20 +146,31 @@ class ChatComposer extends StatelessWidget {
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
               child: Row(
                 children: [
-                  _AttachAction(
-                    icon: Icons.photo_outlined,
-                    label: '照片',
-                    onTap: sending ? null : onPickGallery,
+                  Expanded(
+                    child: _AttachAction(
+                      icon: Icons.photo_library_rounded,
+                      label: '照片',
+                      subtitle: '从相册选择账单',
+                      tint: AppTheme.primary,
+                      well: AppTheme.primarySoft,
+                      onTap: sending ? null : onPickGallery,
+                    ),
                   ),
-                  const SizedBox(width: 18),
-                  _AttachAction(
-                    icon: Icons.photo_camera_outlined,
-                    label: '拍摄',
-                    onTap: sending ? null : onPickCamera,
+                  Expanded(
+                    child: _AttachAction(
+                      icon: Icons.photo_camera_rounded,
+                      label: '拍摄',
+                      subtitle: '拍下账单后识别',
+                      tint: AppTheme.income,
+                      well: const Color(0xFFE7F7F1),
+                      onTap: sending ? null : onPickCamera,
+                    ),
                   ),
+                  const Expanded(child: SizedBox.shrink()),
+                  const Expanded(child: SizedBox.shrink()),
                 ],
               ),
             ),
@@ -380,34 +391,58 @@ class _AttachAction extends StatelessWidget {
   const _AttachAction({
     required this.icon,
     required this.label,
+    required this.subtitle,
+    required this.tint,
+    required this.well,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
+  final String subtitle;
+  final Color tint;
+  final Color well;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: SizedBox(
-        width: 72,
-        child: Column(
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: AppTheme.surface,
-                borderRadius: BorderRadius.circular(16),
+    final enabled = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: '$label，$subtitle',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: enabled ? well : AppTheme.chip,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  icon,
+                  size: 24,
+                  color: enabled ? tint : AppTheme.muted,
+                ),
               ),
-              child: Icon(icon, color: AppTheme.ink),
-            ),
-            const SizedBox(height: 8),
-            Text(label, style: const TextStyle(fontSize: 11, color: AppTheme.secondary)),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: enabled ? AppTheme.ink : AppTheme.muted,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

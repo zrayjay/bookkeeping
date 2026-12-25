@@ -5,17 +5,26 @@ import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/capture/ports/capture_file_store.dart';
+import '../../domain/capture/ports/capture_image_normalizer.dart';
+import 'device_capture_image_normalizer.dart';
 
 class LocalCaptureFileStore implements CaptureFileStore {
-  LocalCaptureFileStore({Uuid? uuid}) : _uuid = uuid ?? const Uuid();
+  LocalCaptureFileStore({
+    Uuid? uuid,
+    CaptureImageNormalizer? normalizer,
+  })  : _uuid = uuid ?? const Uuid(),
+        _normalizer = normalizer ?? DeviceCaptureImageNormalizer();
 
   final Uuid _uuid;
+  final CaptureImageNormalizer _normalizer;
 
   Future<void> clearLeftovers() async {
     final dir = await getTemporaryDirectory();
-    final folder = Directory(p.join(dir.path, 'captures'));
-    if (folder.existsSync()) {
-      await folder.delete(recursive: true);
+    for (final name in ['captures', 'captures-normalized']) {
+      final folder = Directory(p.join(dir.path, name));
+      if (folder.existsSync()) {
+        await folder.delete(recursive: true);
+      }
     }
   }
 
@@ -26,8 +35,14 @@ class LocalCaptureFileStore implements CaptureFileStore {
     if (!folder.existsSync()) {
       folder.createSync(recursive: true);
     }
-    final target = p.join(folder.path, '${_uuid.v4()}${p.extension(sourcePath)}');
-    await File(sourcePath).copy(target);
+    final normalized = await _normalizer.normalize(sourcePath);
+    final target = p.join(folder.path, '${_uuid.v4()}${p.extension(normalized)}');
+    await File(normalized).copy(target);
+    if (normalized != sourcePath) {
+      try {
+        await File(normalized).delete();
+      } catch (_) {}
+    }
     return target;
   }
 

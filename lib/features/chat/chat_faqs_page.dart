@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/app_toast.dart';
 import '../../core/widgets/empty/app_empty.dart';
 import '../../core/widgets/error/app_error.dart';
 import '../../core/widgets/loading/button_loading.dart';
@@ -90,7 +91,7 @@ class _ChatFaqsPageState extends ConsumerState<ChatFaqsPage> {
     if (!mounted) return;
     if (result.isFailure) {
       setState(() => _draftOrder = null);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.failure.message)));
+      showAppToast(context, result.failure.message, tone: AppToastTone.error);
       return;
     }
     ref.read(chatFaqTickProvider.notifier).bump();

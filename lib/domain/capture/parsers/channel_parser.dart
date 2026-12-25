@@ -38,7 +38,7 @@ class ChannelBillParser implements BillParser {
     final merchant = ParseSupport.extractMerchant(text, channel);
     final occurredAt = ParseSupport.extractTime(text, fallbackTime);
     final paid = amount.requireValue;
-    final needsReview = merchant == channel;
+    final weakMerchant = merchant == channel || !ParseSupport.looksLikeMerchant(merchant);
     return Success(
       ParsedBill(
         type: type,
@@ -46,10 +46,10 @@ class ChannelBillParser implements BillParser {
         merchant: merchant,
         occurredAt: occurredAt,
         channel: channel,
-        confidence: needsReview ? 0.62 : 0.86,
+        confidence: weakMerchant ? 0.62 : 0.86,
         rawText: text.fullText,
-        needsReview: needsReview,
-        reviewReason: needsReview ? '没有识别到商户名' : null,
+        needsReview: weakMerchant,
+        reviewReason: weakMerchant ? '没有识别到商户名' : null,
       ),
     );
   }

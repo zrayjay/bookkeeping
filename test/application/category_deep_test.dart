@@ -10,7 +10,6 @@ import 'package:bookkeeping/core/time/clock.dart';
 import 'package:bookkeeping/domain/capture/entities/capture_draft.dart';
 import 'package:bookkeeping/domain/capture/services/categorizer.dart';
 import 'package:bookkeeping/domain/ledger/category_icon_keys.dart';
-import 'package:bookkeeping/domain/ledger/entities/category.dart';
 import 'package:bookkeeping/domain/ledger/entities/ledger_enums.dart';
 import 'package:bookkeeping/domain/ledger/import/ledger_import_models.dart';
 import 'package:bookkeeping/domain/ledger/services/ledger_calculator.dart';

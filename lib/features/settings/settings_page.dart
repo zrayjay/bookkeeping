@@ -38,7 +38,7 @@ class SettingsPage extends ConsumerWidget {
         children: [
           const Text(
             '我的',
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppTheme.ink),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.ink),
           ),
           const SizedBox(height: 6),
           Text(

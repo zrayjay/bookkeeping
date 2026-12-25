@@ -51,10 +51,12 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
     );
   }
 
+  bool get _installsApk => ref.read(platformCapabilitiesProvider).supportsInAppPackageInstall;
+
   Future<void> _downloadAndInstall() async {
     final release = _result?.release;
     if (release == null || _downloading) return;
-    if (!release.hasApk) {
+    if (!_installsApk || !release.hasApk) {
       if (release.htmlUrl.isNotEmpty) {
         await ref.read(updateInstallerProvider).openUrl(release.htmlUrl);
       }
@@ -110,7 +112,7 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                 const SizedBox(height: 6),
                 Text(
                   AppVersion.current,
-                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppTheme.ink),
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.ink),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -131,7 +133,7 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
           if (check?.hasUpdate == true) ...[
             const SizedBox(height: 12),
             AppButton(
-              label: check!.release!.hasApk ? '下载并安装' : '打开发布页',
+              label: _installsApk && check!.release!.hasApk ? '下载并安装' : '打开发布页',
               filled: true,
               expand: true,
               loading: _downloading,
@@ -175,7 +177,11 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
     if (_checking) return '正在检查 GitHub 上的最新 Release';
     if (check == null) return '打开后会检查 GitHub 发布的最新版本';
     if (!check.hasRelease) return '没有找到可用的 Release。请确认仓库已公开，并且已经发布最新版本。';
-    if (check.hasUpdate) return '发现新版本 ${check.release!.version}，可以下载安装';
+    if (check.hasUpdate) {
+      return _installsApk
+          ? '发现新版本 ${check.release!.version}，可以下载安装'
+          : '发现新版本 ${check.release!.version}，请打开发布页更新';
+    }
     return '已经是最新版本';
   }
 }

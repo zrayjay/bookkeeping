@@ -1,6 +1,9 @@
 package com.zrayjay.bookkeeping
 
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -9,10 +12,40 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bookkeeping/image")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "isCameraAvailable") {
+                    val cameraAvailable =
+                        packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) ||
+                            packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA)
+                    result.success(cameraAvailable)
+                    return@setMethodCallHandler
+                }
+                if (call.method != "convertToJpeg") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val path = call.argument<String>("path")
+                val target = call.argument<String>("target")
+                val quality = call.argument<Int>("quality") ?: 92
+                if (path.isNullOrBlank() || target.isNullOrBlank()) {
+                    result.error("bad_args", "缺少图片路径", null)
+                    return@setMethodCallHandler
+                }
+                Thread {
+                    try {
+                        convertToJpeg(path, target, quality)
+                        runOnUiThread { result.success(target) }
+                    } catch (error: Exception) {
+                        runOnUiThread { result.error("convert_failed", error.message, null) }
+                    }
+                }.start()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bookkeeping/update")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -57,6 +90,17 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun convertToJpeg(path: String, target: String, quality: Int) {
+        val bitmap = BitmapFactory.decodeFile(path)
+            ?: throw IllegalStateException("无法读取图片")
+        FileOutputStream(target).use { output ->
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(1, 100), output)) {
+                throw IllegalStateException("无法把图片转成 JPEG")
+            }
+        }
+        bitmap.recycle()
     }
 
     private fun installApk(path: String) {

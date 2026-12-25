@@ -4,6 +4,7 @@ import '../../application/capture/capture_batch.dart';
 import '../../app/camera_pick_error.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../infrastructure/files/camera_capture_cache.dart';
+import '../../infrastructure/files/capture_image_picker.dart';
 
 class ChatImagePickResult {
   const ChatImagePickResult({
@@ -35,16 +36,14 @@ class ChatImageAttach {
     try {
       final picked = <String>[];
       if (source == ImageSource.gallery) {
-        final files = await _picker.pickMultiImage(
+        final files = await pickCaptureScreenshots(
+          _picker,
           limit: CaptureBatchSummary.maxBatchSize,
         );
         if (files.isEmpty) return null;
         picked.addAll(files.map((file) => file.path));
       } else {
-        final file = await _picker.pickImage(
-          source: source,
-          preferredCameraDevice: CameraDevice.rear,
-        );
+        final file = await pickCapturePhoto(_picker);
         if (file == null) {
           await _cameraCache.deleteEmptyFiles();
           return null;
@@ -80,9 +79,10 @@ class ChatImageAttach {
         source: source == ImageSource.camera
             ? CaptureSourceType.camera
             : CaptureSourceType.gallery,
-        error: source == ImageSource.camera
-            ? cameraPickErrorMessage(error)
-            : '图片读取失败，请再试一次',
+        error: cameraPickErrorMessage(
+          error,
+          gallery: source != ImageSource.camera,
+        ),
       );
     }
   }

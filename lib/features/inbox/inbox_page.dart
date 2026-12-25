@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/theme/app_overlay_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/app_toast.dart';
 import '../../app/widgets/app_widgets.dart';
 import '../../core/money/money.dart';
 import '../../core/widgets/loading/app_loading.dart';
@@ -87,7 +89,7 @@ class _DraftCardState extends ConsumerState<_DraftCard> {
       ref.read(ledgerTickProvider.notifier).bump();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      showAppToast(context, '$error', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -119,12 +121,17 @@ class _DraftCardState extends ConsumerState<_DraftCard> {
         children: [
           Text(DateFormat('M月d日 HH:mm').format(draft.occurredAt), style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),
-          Text(draft.merchant, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          Text(
+            draft.merchant,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
           const SizedBox(height: 4),
           Text(
             draft.amount.formatYuan(),
             style: const TextStyle(
-              fontSize: 28,
+              fontSize: 20,
               fontWeight: FontWeight.w800,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -137,7 +144,10 @@ class _DraftCardState extends ConsumerState<_DraftCard> {
               Expanded(
                 child: AppOverlayButton(
                   label: '丢弃',
+                  compact: true,
                   loading: _busy,
+                  backgroundColor: AppOverlayColors.of(context).dangerSoft,
+                  foregroundColor: AppOverlayColors.of(context).danger,
                   onPressed: _busy
                       ? null
                       : () => _run(() => ref.read(discardDraftProvider).call(draft.id)),
@@ -147,7 +157,10 @@ class _DraftCardState extends ConsumerState<_DraftCard> {
               Expanded(
                 child: AppOverlayButton(
                   label: '修改',
+                  compact: true,
                   loading: _busy,
+                  backgroundColor: AppOverlayColors.of(context).primarySoft,
+                  foregroundColor: AppOverlayColors.of(context).primary,
                   onPressed: _busy ? null : () => _run(_edit),
                 ),
               ),
@@ -155,6 +168,7 @@ class _DraftCardState extends ConsumerState<_DraftCard> {
               Expanded(
                 child: AppOverlayButton(
                   label: '确认入账',
+                  compact: true,
                   filled: true,
                   loading: _busy,
                   onPressed: _busy

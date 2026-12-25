@@ -25,6 +25,22 @@ class InMemoryModelCatalogCache implements ModelCatalogCache {
     _store.clear();
   }
 
+  @override
+  Future<Map<String, List<String>>> dump() async {
+    return {
+      for (final entry in _store.entries) entry.key: List<String>.from(entry.value),
+    };
+  }
+
+  @override
+  Future<void> replaceAll(Map<String, List<String>> catalogs) async {
+    _store
+      ..clear()
+      ..addAll({
+        for (final entry in catalogs.entries) entry.key: List<String>.from(entry.value),
+      });
+  }
+
   static String _cacheKey(String vendorId, String baseUrl) {
     var url = baseUrl.trim();
     if (url.endsWith('/')) {

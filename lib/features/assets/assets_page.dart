@@ -91,7 +91,7 @@ class AssetsPage extends ConsumerWidget {
                     const Expanded(
                       child: Text(
                         '资产',
-                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppTheme.ink),
+                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.ink),
                       ),
                     ),
                     TextButton(
@@ -204,7 +204,7 @@ class _NetAssetCard extends StatelessWidget {
                 maxLines: 1,
                 style: TextStyle(
                   color: negative ? _negativeAmount : Colors.white,
-                  fontSize: 36,
+                  fontSize: 32,
                   fontWeight: FontWeight.w800,
                   height: 1.05,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -376,7 +376,7 @@ class _BudgetCard extends StatelessWidget {
                             expense.formatYuan(withSymbol: false),
                             maxLines: 1,
                             style: TextStyle(
-                              fontSize: 22,
+                              fontSize: 20,
                               fontWeight: FontWeight.w800,
                               color: overspent ? _negativeAmount : AppTheme.ink,
                               fontFeatures: const [FontFeature.tabularFigures()],
@@ -604,7 +604,7 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
             controller: _controller,
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: colors.ink),
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: colors.ink),
             decoration: InputDecoration(
               labelText: '金额',
               prefixText: '¥  ',

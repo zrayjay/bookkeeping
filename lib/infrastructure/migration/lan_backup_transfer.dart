@@ -96,7 +96,7 @@ class LanBackupClient {
       request.headers.set('X-Bookkeeping-Token', endpoint.token);
       final response = await request.close().timeout(const Duration(seconds: 20));
       if (response.statusCode != HttpStatus.ok) {
-        return const Failure(AppFailure(FailureCode.migrationFailed, '连接旧手机失败，请确认两台手机在同一网络，且旧手机仍停留在发送页'));
+        return const Failure(AppFailure(FailureCode.migrationFailed, '连接旧手机失败，请确认两台手机在同一网络，且旧手机仍停留在发送页。如果系统询问本地网络权限，请选择允许。也可以改用备份文件迁移。'));
       }
       final builder = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(const Duration(seconds: 20))) {
@@ -113,7 +113,7 @@ class LanBackupClient {
     } on AppFailure catch (failure) {
       return Failure(failure);
     } catch (_) {
-      return const Failure(AppFailure(FailureCode.migrationFailed, '连接旧手机失败，请确认两台手机在同一网络，且旧手机仍停留在发送页'));
+      return const Failure(AppFailure(FailureCode.migrationFailed, '连接旧手机失败，请确认两台手机在同一网络，且旧手机仍停留在发送页。如果系统询问本地网络权限，请选择允许。也可以改用备份文件迁移。'));
     } finally {
       client.close(force: true);
     }
@@ -128,7 +128,7 @@ Future<String?> findLanIPv4() async {
   final candidates = <String>[];
   for (final iface in interfaces) {
     for (final addr in iface.addresses) {
-      if (addr.isLoopback) continue;
+      if (addr.isLoopback || isEmulatorGuestIPv4(addr.address)) continue;
       candidates.add(addr.address);
     }
   }
@@ -136,6 +136,10 @@ Future<String?> findLanIPv4() async {
     ..sort((a, b) => _lanScore(a).compareTo(_lanScore(b)));
   if (privateLan.isNotEmpty) return privateLan.first;
   return candidates.isEmpty ? null : candidates.first;
+}
+
+bool isEmulatorGuestIPv4(String ip) {
+  return ip == '10.0.2.15' || ip == '10.0.3.15';
 }
 
 bool _isPrivateLan(String ip) {

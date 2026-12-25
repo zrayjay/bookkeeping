@@ -1,15 +1,11 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
-
 import '../../app/di/providers.dart';
+import '../../app/ledger_backup_share.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/app_toast.dart';
 import '../../core/error/app_failure.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/widgets/loading/app_loading.dart';
@@ -57,7 +53,7 @@ class _MigrationPageState extends ConsumerState<MigrationPage> {
                     Text('手机之间可以直接迁移', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                     SizedBox(height: 8),
                     Text(
-                      '两台手机连接同一个 Wi-Fi，或由其中一台打开热点后，旧手机发送、新手机扫码即可接收。Android 和 iOS 可以互相迁移。文件里包含账单、分类、支付方式、待确认、预算和模型配置。API Key 不会传输，恢复后需要重新填写。',
+                      '两台手机连接同一个 Wi-Fi，或由其中一台打开热点后，旧手机发送、新手机扫码即可接收。Android 和 iOS 可以互相迁移。文件里包含账单、分类、支付方式、待确认、预算、助手、聊天记录、常见问题、技能开关和模型配置。API Key 不会传输，恢复后需要重新填写。',
                       style: TextStyle(fontSize: 12, color: AppTheme.secondary, height: 1.45),
                     ),
                   ],
@@ -136,13 +132,11 @@ class _MigrationPageState extends ConsumerState<MigrationPage> {
         setState(() => _error = result.failure.message);
         return;
       }
-      final now = DateTime.now();
-      final dir = await getTemporaryDirectory();
-      final file = File(p.join(dir.path, exporter.fileName(now)));
-      await file.writeAsBytes(result.requireValue, flush: true);
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'application/json', name: exporter.fileName(now))],
-        subject: '记账备份',
+      if (!mounted) return;
+      await shareLedgerBackupFile(
+        context: context,
+        exporter: exporter,
+        bytes: result.requireValue,
       );
     } catch (error, stack) {
       await AppLog.error('migration', '分享备份失败', error: error, stackTrace: stack);
@@ -208,7 +202,7 @@ class _MigrationPageState extends ConsumerState<MigrationPage> {
     final confirmed = await showAppConfirmDialog(
       context: context,
       title: '恢复备份',
-      message: '恢复后会替换当前账本、分类、支付方式、预算和模型配置。这个操作不能撤销。',
+      message: '恢复后会替换当前账本、分类、支付方式、预算、助手、聊天记录、常见问题、技能开关和模型配置。这个操作不能撤销。',
       confirmLabel: '恢复',
       destructive: true,
     );
@@ -218,16 +212,19 @@ class _MigrationPageState extends ConsumerState<MigrationPage> {
       final result = await ref.read(restoreLedgerBackupProvider).call(preview.backup);
       if (!mounted) return;
       if (result.isFailure) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.failure.message)));
+        showAppToast(context, result.failure.message, tone: AppToastTone.error);
         return;
       }
       ref.read(ledgerTickProvider.notifier).bump();
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('备份已恢复')));
+      ref.read(assistantProfileTickProvider.notifier).bump();
+      ref.read(chatFaqTickProvider.notifier).bump();
+      ref.read(chatSkillTickProvider.notifier).bump();
+      showAppToast(context, '备份已恢复', tone: AppToastTone.success);
       Navigator.of(context).pop();
     } catch (error, stack) {
       await AppLog.error('migration', '恢复备份失败', error: error, stackTrace: stack);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('恢复备份失败，请稍后重试')));
+      showAppToast(context, '恢复备份失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _restoring = false);
     }
@@ -264,6 +261,13 @@ class _PreviewCard extends StatelessWidget {
               '预算 ${(backup.budgetFen / 100).toStringAsFixed(2)} 元',
               style: const TextStyle(fontSize: 11, color: AppTheme.secondary),
             ),
+            if (backup.includesAppData) ...[
+              const SizedBox(height: 4),
+              Text(
+                '助手 ${backup.assistantName} · 常见问题 ${backup.chatFaqs.length} 条 · 聊天 ${backup.chatHistory.length} 条',
+                style: const TextStyle(fontSize: 11, color: AppTheme.secondary),
+              ),
+            ],
           ],
         ),
       ),

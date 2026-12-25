@@ -2,7 +2,10 @@ import 'package:bookkeeping/app/theme/app_theme.dart';
 import 'package:bookkeeping/app/widgets/app_overlays.dart';
 import 'package:bookkeeping/app/widgets/app_widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+void _noop() {}
 
 void main() {
   testWidgets('confirm dialog uses shared overlay actions', (tester) async {
@@ -84,6 +87,50 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(DatePickerDialog), findsNothing);
     expect(find.text('${today.day}'), findsWidgets);
+  });
+
+  testWidgets('overlay buttons keep long labels on one line', (tester) async {
+    tester.view.physicalSize = const Size(960, 1920);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(20),
+            child: Row(
+              children: [
+                Expanded(
+                  child: AppOverlayButton(
+                    label: '确认入账',
+                    filled: true,
+                    compact: true,
+                    onPressed: _noop,
+                  ),
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: AppOverlayButton(
+                    label: '清除模型缓存',
+                    compact: true,
+                    onPressed: _noop,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final confirm = tester.renderObject<RenderParagraph>(find.text('确认入账'));
+    final clear = tester.renderObject<RenderParagraph>(find.text('清除模型缓存'));
+    expect(confirm.size.height, lessThan(22));
+    expect(clear.size.height, lessThan(22));
   });
 
   testWidgets('action sheet and dialog adapt to dark theme', (tester) async {

@@ -29,7 +29,10 @@ class ModelSettings {
   bool get apiKeyRequired {
     if (vendorId == 'ollama') return false;
     final host = baseUrl.toLowerCase();
-    if (host.contains('127.0.0.1') || host.contains('localhost') || host.contains('10.0.2.2')) {
+    if (host.contains('127.0.0.1') || host.contains('localhost')) {
+      return false;
+    }
+    if (host.contains('10.0.2.2')) {
       return false;
     }
     return true;

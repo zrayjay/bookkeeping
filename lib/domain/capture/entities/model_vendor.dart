@@ -1,3 +1,6 @@
+import '../../platform/app_platform.dart';
+import '../policies/model_endpoint_policy.dart';
+
 class ModelVendor {
   const ModelVendor({
     required this.id,
@@ -53,6 +56,10 @@ class ModelVendors {
     ),
     ModelVendor(id: customId, name: '自定义', baseUrl: ''),
   ];
+
+  static String resolvedBaseUrl(ModelVendor vendor, {required bool ios}) {
+    return ModelEndpointPolicy(ios ? AppPlatform.ios : AppPlatform.android).defaultBaseUrl(vendor);
+  }
 
   static ModelVendor byId(String id) {
     return all.firstWhere((item) => item.id == id, orElse: () => all.last);

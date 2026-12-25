@@ -154,7 +154,6 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
                                     const SizedBox(
                                       width: 28,
@@ -168,13 +167,17 @@ class _HomePageState extends ConsumerState<HomePage> {
                                       ),
                                     ),
                                     const SizedBox(width: 6),
-                                    Text(
-                                      '${month.year}年${month.month}月',
-                                      style: const TextStyle(
-                                        fontSize: 28,
-                                        height: 1,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppTheme.ink,
+                                    Flexible(
+                                      child: Text(
+                                        '${month.year}年${month.month}月',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 22,
+                                          height: 1,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppTheme.ink,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(
@@ -197,18 +200,12 @@ class _HomePageState extends ConsumerState<HomePage> {
                       ),
                     ),
                     if (widget.pendingCount > 0)
-                      TextButton(
-                        onPressed: widget.onOpenInbox,
-                        child: Text(
-                          '待确认 ${widget.pendingCount}',
-                          style: const TextStyle(
-                            color: AppTheme.expense,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                      _HomePendingButton(
+                        count: widget.pendingCount,
+                        onTap: widget.onOpenInbox,
                       ),
                     if (modelReady) ...[
-                      if (widget.pendingCount > 0) const SizedBox(width: 4),
+                      if (widget.pendingCount > 0) const SizedBox(width: 8),
                       _HomeAiButton(
                         onTap: () {
                           Navigator.of(context).push(
@@ -248,7 +245,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                           balance.formatYuan(withSymbol: false),
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 40,
+                            fontSize: 34,
                             fontWeight: FontWeight.w800,
                             height: 1,
                             fontFeatures: [FontFeature.tabularFigures()],
@@ -592,6 +589,50 @@ class _HeroMetric extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _HomePendingButton extends StatelessWidget {
+  const _HomePendingButton({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = '有 $count 笔需要确认';
+    final badge = count > 99 ? '99+' : '$count';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: Badge(
+                  label: Text(badge),
+                  backgroundColor: AppTheme.expense,
+                  textColor: Colors.white,
+                  child: const Icon(
+                    Icons.pending_actions_rounded,
+                    size: 24,
+                    color: AppTheme.primary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

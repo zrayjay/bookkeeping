@@ -85,7 +85,7 @@ class BillsPage extends ConsumerWidget {
                         },
                         child: Text(
                           '${month.year}年',
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.ink),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.ink),
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -94,7 +94,7 @@ class BillsPage extends ConsumerWidget {
                       Text(
                         yearBalance.formatYuan(withSymbol: false),
                         style: TextStyle(
-                          fontSize: 36,
+                          fontSize: 32,
                           fontWeight: FontWeight.w800,
                           height: 1,
                           color: yearBalance.fen < 0 ? AppTheme.clay : AppTheme.ink,

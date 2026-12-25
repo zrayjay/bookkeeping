@@ -7,7 +7,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/share_sheet.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/app_toast.dart';
 import '../../core/logging/app_log.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/ledger/import/ledger_import_models.dart';
@@ -124,6 +126,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
 
   Future<void> _shareTemplate() async {
     setState(() => _sharing = true);
+    final origin = shareSheetOrigin(context);
     try {
       final bytes = const ImportTemplateWriter().buildXlsx();
       final dir = await getTemporaryDirectory();
@@ -138,11 +141,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
           ),
         ],
         subject: '记账导入模板',
+        sharePositionOrigin: origin,
       );
     } catch (error, stack) {
       await AppLog.error('import', '分享导入模板失败', error: error, stackTrace: stack);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('模板分享失败，请稍后重试')));
+      showAppToast(context, '模板分享失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
@@ -222,19 +226,21 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       final result = await ref.read(commitLedgerImportProvider).call(preview);
       if (!mounted) return;
       if (result.isFailure) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.failure.message)));
+        showAppToast(context, result.failure.message, tone: AppToastTone.error);
         return;
       }
       ref.read(ledgerTickProvider.notifier).bump();
       final value = result.requireValue;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已导入 ${value.imported} 笔，跳过 ${value.skipped} 笔')),
+      showAppToast(
+        context,
+        '已导入 ${value.imported} 笔，跳过 ${value.skipped} 笔',
+        tone: AppToastTone.success,
       );
       Navigator.of(context).pop();
     } catch (error, stack) {
       await AppLog.error('import', '导入失败', error: error, stackTrace: stack);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('导入失败，请稍后重试')));
+      showAppToast(context, '导入失败，请稍后重试', tone: AppToastTone.error);
     } finally {
       if (mounted) setState(() => _importing = false);
     }

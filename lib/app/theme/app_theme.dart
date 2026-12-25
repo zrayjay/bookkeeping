@@ -22,8 +22,8 @@ class AppTheme {
   static const forest = income;
   static const warning = copper;
   static const headerHint = secondary;
-  static const serif = 'sans-serif';
-  static const display = 'sans-serif';
+  static const serif = 'PingFang SC';
+  static const display = 'PingFang SC';
 
   static List<BoxShadow> get cardShadow => const [
         BoxShadow(
@@ -62,7 +62,7 @@ class AppTheme {
           fontFeatures: [FontFeature.tabularFigures()],
         ),
         headlineMedium: TextStyle(
-          fontSize: 28,
+          fontSize: 22,
           fontWeight: FontWeight.w700,
           color: ink,
         ),
@@ -79,7 +79,7 @@ class AppTheme {
         centerTitle: false,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
         titleTextStyle: TextStyle(
-          fontSize: 20,
+          fontSize: 17,
           fontWeight: FontWeight.w700,
           color: ink,
         ),
@@ -90,7 +90,8 @@ class AppTheme {
           backgroundColor: primary,
           foregroundColor: Colors.white,
           minimumSize: const Size(48, 52),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),
       ),
@@ -98,6 +99,8 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: ink,
           minimumSize: const Size(48, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           side: const BorderSide(color: line),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),

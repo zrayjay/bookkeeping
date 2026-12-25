@@ -13,6 +13,7 @@ import 'package:bookkeeping/infrastructure/testing/in_memory_chat_history_store.
 import 'package:bookkeeping/infrastructure/testing/in_memory_chat_skill_store.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_ledger_repository.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_model_settings_store.dart';
+import 'package:bookkeeping/features/chat/widgets/chat_composer.dart';
 import 'package:bookkeeping/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -150,6 +151,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('照片'), findsOneWidget);
     expect(find.text('拍摄'), findsOneWidget);
+    expect(find.byIcon(Icons.photo_library_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.photo_camera_rounded), findsOneWidget);
+    final photoCenter = tester.getCenter(find.text('照片'));
+    final cameraCenter = tester.getCenter(find.text('拍摄'));
+    final composerWidth = tester.getSize(find.byType(ChatComposer)).width;
+    expect(photoCenter.dx, lessThan(cameraCenter.dx));
+    expect((photoCenter.dy - cameraCenter.dy).abs(), lessThan(1));
+    expect(photoCenter.dx, closeTo(composerWidth / 8, 16));
+    expect(cameraCenter.dx, closeTo(composerWidth * 3 / 8, 16));
+    expect(
+      cameraCenter.dx - photoCenter.dx,
+      closeTo(composerWidth / 4, 16),
+    );
     expect(find.text('添加账单图片'), findsNothing);
     await tester.tap(find.byTooltip('更多功能'));
     await tester.pumpAndSettle();

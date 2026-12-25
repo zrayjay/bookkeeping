@@ -94,7 +94,7 @@ class _LicenseBlockView extends StatelessWidget {
           block.text,
           const TextStyle(
             color: AppTheme.ink,
-            fontSize: 20,
+            fontSize: 18,
             fontWeight: FontWeight.w800,
             height: 1.3,
           ),
@@ -140,7 +140,8 @@ class _LicenseBlockView extends StatelessWidget {
               text: part.text,
               style: style.copyWith(
                 fontWeight: part.bold ? FontWeight.w700 : style.fontWeight,
-                fontFamily: part.code ? 'monospace' : style.fontFamily,
+                fontFamily: part.code ? 'Courier' : style.fontFamily,
+                fontFamilyFallback: part.code ? const ['Menlo', 'monospace'] : null,
                 color: part.link ? AppTheme.primary : style.color,
               ),
             ),

@@ -322,9 +322,15 @@ class ChatPendingCard extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              TextButton(onPressed: onCancel, child: const Text('取消')),
+              TextButton(
+                onPressed: onCancel,
+                child: const Text('取消', maxLines: 1, softWrap: false),
+              ),
               const SizedBox(width: 8),
-              FilledButton(onPressed: onConfirm, child: const Text('确认')),
+              FilledButton(
+                onPressed: onConfirm,
+                child: const Text('确认', maxLines: 1, softWrap: false),
+              ),
             ],
           ),
         ],

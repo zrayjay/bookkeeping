@@ -8,6 +8,10 @@ import '../../core/result/result.dart';
 import '../../core/time/local_time.dart';
 import '../../domain/capture/entities/capture_draft.dart';
 import '../../domain/capture/entities/model_settings.dart';
+import '../../domain/chat/chat_history_codec.dart';
+import '../../domain/chat/entities/assistant_profile.dart';
+import '../../domain/chat/entities/chat_faq.dart';
+import '../../domain/chat/entities/chat_message.dart';
 import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
@@ -96,6 +100,18 @@ class LedgerBackupCodec {
         for (final item in backup.drafts) _draftToJson(item),
       ],
       'merchantMemory': backup.merchantMemory,
+      if (backup.includesAppData) ...{
+        'assistantName': backup.assistantName,
+        'chatFaqs': [
+          for (final faq in backup.chatFaqs)
+            {'id': faq.id, 'text': faq.text, 'sortOrder': faq.sortOrder},
+        ],
+        'disabledSkillIds': backup.disabledSkillIds.toList()..sort(),
+        'chatHistory': ChatHistoryCodec.encode(backup.chatHistory),
+        'modelCatalog': {
+          for (final entry in backup.modelCatalog.entries) entry.key: entry.value,
+        },
+      },
     };
   }
 
@@ -190,6 +206,18 @@ class LedgerBackupCodec {
     }
     final settingsRaw = json['modelSettings'];
     final settingsMap = settingsRaw is Map ? Map<String, Object?>.from(settingsRaw) : <String, Object?>{};
+    const appDataKeys = [
+      'assistantName',
+      'chatFaqs',
+      'disabledSkillIds',
+      'chatHistory',
+      'modelCatalog',
+    ];
+    final presentAppDataKeys = appDataKeys.where(json.containsKey).length;
+    if (presentAppDataKeys != 0 && presentAppDataKeys != appDataKeys.length) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里的应用数据不完整');
+    }
+    final includesAppData = presentAppDataKeys == appDataKeys.length;
     return LedgerBackup(
       exportedAt: _requireTime(json['exportedAt'], '备份导出时间无效'),
       platform: '${json['platform'] ?? ''}',
@@ -207,7 +235,96 @@ class LedgerBackupCodec {
       transactions: transactions,
       drafts: drafts,
       merchantMemory: memory,
+      includesAppData: includesAppData,
+      assistantName: includesAppData ? _assistantName(json['assistantName']) : AssistantProfile.defaultName,
+      chatFaqs: includesAppData ? _chatFaqs(json['chatFaqs']) : const [],
+      disabledSkillIds: includesAppData ? _skillIds(json['disabledSkillIds']) : const {},
+      chatHistory: includesAppData ? _chatHistory(json['chatHistory']) : const [],
+      modelCatalog: includesAppData ? _modelCatalog(json['modelCatalog']) : const {},
     );
+  }
+
+  String _assistantName(Object? raw) {
+    final name = '${raw ?? ''}'.trim();
+    if (name.isEmpty) return AssistantProfile.defaultName;
+    if (name.length > AssistantProfile.maxLength) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里的助手名字无效');
+    }
+    return name;
+  }
+
+  List<ChatFaq> _chatFaqs(Object? raw) {
+    if (raw is! List) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里的常见问题无效');
+    }
+    final faqs = <ChatFaq>[];
+    final ids = <String>{};
+    for (final item in raw) {
+      if (item is! Map) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里的常见问题无效');
+      }
+      final json = Map<String, Object?>.from(item);
+      final id = '${json['id'] ?? ''}'.trim();
+      final text = '${json['text'] ?? ''}'.trim();
+      if (id.isEmpty || text.isEmpty || text.length > ChatFaq.maxLength) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里有无效的常见问题');
+      }
+      if (!ids.add(id)) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里有重复的常见问题');
+      }
+      faqs.add(
+        ChatFaq(
+          id: id,
+          text: text,
+          sortOrder: _asInt(json['sortOrder'], fallback: faqs.length + 1, message: '备份里有无效的常见问题'),
+        ),
+      );
+    }
+    faqs.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return faqs;
+  }
+
+  Set<String> _skillIds(Object? raw) {
+    if (raw is! List) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里的技能开关无效');
+    }
+    return {
+      for (final item in raw)
+        if ('$item'.trim().isNotEmpty) '$item'.trim(),
+    };
+  }
+
+  List<ChatMessage> _chatHistory(Object? raw) {
+    if (raw is! List) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里的聊天记录无效');
+    }
+    for (final item in raw) {
+      if (item is! Map) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里的聊天记录无效');
+      }
+      final role = item['role']?.toString();
+      if (role != 'user' && role != 'assistant') {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里的聊天记录无效');
+      }
+    }
+    return ChatHistoryCodec.decode(raw);
+  }
+
+  Map<String, List<String>> _modelCatalog(Object? raw) {
+    if (raw is! Map) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里的模型列表无效');
+    }
+    final catalog = <String, List<String>>{};
+    for (final entry in raw.entries) {
+      if (entry.value is! List) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里的模型列表无效');
+      }
+      catalog['${entry.key}'] = [
+        for (final item in entry.value as List)
+          if ('$item'.trim().isNotEmpty) '$item'.trim(),
+      ];
+    }
+    return catalog;
   }
 
   void _validateRefs({

@@ -54,7 +54,11 @@ import '../../domain/chat/ports/chat_skill_store.dart';
 import '../../domain/chat/ports/model_chat_client.dart';
 import '../../domain/update/ports/release_catalog.dart';
 import '../../domain/update/ports/update_installer.dart';
+import '../../domain/capture/policies/model_endpoint_policy.dart';
+import '../../domain/platform/ports/platform_capabilities.dart';
 import '../../infrastructure/files/local_capture_file_store.dart';
+import '../../infrastructure/platform/device_platform_capabilities.dart';
+import '../../infrastructure/settings/platform_aware_model_settings_store.dart';
 import '../../infrastructure/import/device_import_file_picker.dart';
 import '../../infrastructure/migration/device_backup_file_picker.dart';
 import '../../infrastructure/model/openai_compatible_bill_recognizer.dart';
@@ -110,8 +114,19 @@ final textRecognizerProvider = Provider<MlKitTextRecognizer>((ref) {
 
 final fileStoreProvider = Provider((ref) => LocalCaptureFileStore());
 
+final platformCapabilitiesProvider = Provider<PlatformCapabilities>((ref) {
+  return const DevicePlatformCapabilities();
+});
+
+final modelEndpointPolicyProvider = Provider<ModelEndpointPolicy>((ref) {
+  return ModelEndpointPolicy(ref.watch(platformCapabilitiesProvider).platform);
+});
+
 final modelSettingsStoreProvider = Provider<ModelSettingsStore>((ref) {
-  return DeviceModelSettingsStore();
+  return PlatformAwareModelSettingsStore(
+    DeviceModelSettingsStore(),
+    ref.watch(modelEndpointPolicyProvider),
+  );
 });
 
 final billModelRecognizerProvider = Provider<BillModelRecognizer>((ref) {
@@ -224,7 +239,9 @@ final releaseCatalogProvider = Provider<ReleaseCatalog>((ref) {
 });
 
 final updateInstallerProvider = Provider<UpdateInstaller>((ref) {
-  return DeviceUpdateInstaller();
+  return DeviceUpdateInstaller.create(
+    capabilities: ref.watch(platformCapabilitiesProvider),
+  );
 });
 
 final checkAppUpdateProvider = Provider((ref) {
@@ -429,12 +446,25 @@ final backupFilePickerProvider = Provider<BackupFilePicker>((ref) {
   return DeviceBackupFilePicker();
 });
 
+ModelSettingsStore _persistedModelSettingsStore(Ref ref) {
+  final store = ref.watch(modelSettingsStoreProvider);
+  if (store is PlatformAwareModelSettingsStore) {
+    return store.persisted;
+  }
+  return store;
+}
+
 final exportLedgerBackupProvider = Provider((ref) {
   return ExportLedgerBackup(
     repository: ref.watch(ledgerRepositoryProvider),
     budgetStore: ref.watch(budgetStoreProvider),
-    settingsStore: ref.watch(modelSettingsStoreProvider),
+    settingsStore: _persistedModelSettingsStore(ref),
     clock: ref.watch(clockProvider),
+    assistantStore: ref.watch(assistantProfileStoreProvider),
+    faqStore: ref.watch(chatFaqStoreProvider),
+    skillStore: ref.watch(chatSkillStoreProvider),
+    historyStore: ref.watch(chatHistoryStoreProvider),
+    catalogCache: ref.watch(modelCatalogCacheProvider),
   );
 });
 
@@ -446,7 +476,12 @@ final restoreLedgerBackupProvider = Provider((ref) {
   return RestoreLedgerBackup(
     repository: ref.watch(ledgerRepositoryProvider),
     budgetStore: ref.watch(budgetStoreProvider),
-    settingsStore: ref.watch(modelSettingsStoreProvider),
+    settingsStore: _persistedModelSettingsStore(ref),
+    assistantStore: ref.watch(assistantProfileStoreProvider),
+    faqStore: ref.watch(chatFaqStoreProvider),
+    skillStore: ref.watch(chatSkillStoreProvider),
+    historyStore: ref.watch(chatHistoryStoreProvider),
+    catalogCache: ref.watch(modelCatalogCacheProvider),
   );
 });
 

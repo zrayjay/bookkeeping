@@ -211,6 +211,9 @@ class OpenAiCompatibleBillRecognizer implements BillModelRecognizer {
         return 'image/webp';
       case '.gif':
         return 'image/gif';
+      case '.heic':
+      case '.heif':
+        return 'image/heic';
       default:
         return 'image/jpeg';
     }

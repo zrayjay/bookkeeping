@@ -82,7 +82,11 @@ class IngestCapture {
       final parsed = await _recognizeBill(tempPath, input.capturedAt);
       if (parsed is Failure<ParsedBill>) {
         await AppLog.warn('capture', parsed.failure.message);
-        final recovered = await _draftFromFailedParse(input, parsed.failure.message);
+        final recovered = await _draftFromFailedParse(
+          input,
+          parsed.failure.message,
+          imagePath: tempPath,
+        );
         if (recovered != null) {
           return Success(IngestResult.drafted(recovered));
         }
@@ -223,10 +227,14 @@ class IngestCapture {
     return _parserRegistry.parse(ocrText!, capturedAt);
   }
 
-  Future<CaptureDraft?> _draftFromFailedParse(CaptureInput input, String reason) async {
+  Future<CaptureDraft?> _draftFromFailedParse(
+    CaptureInput input,
+    String reason, {
+    required String imagePath,
+  }) async {
     final exact = await _deduper.isExactDuplicate(input.fingerprint);
     if (exact) return null;
-    final recognized = await _recognizer.recognize(input.imagePath);
+    final recognized = await _recognizer.recognize(imagePath);
     if (recognized is! Success<RecognizedText>) return null;
     final local = _parserRegistry.parse(recognized.value, input.capturedAt);
     if (local is! Success<ParsedBill> || local.value.amount.fen <= 0) return null;

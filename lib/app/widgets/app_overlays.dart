@@ -175,7 +175,7 @@ class AppSheetScaffold extends StatelessWidget {
                           title ?? '',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 18,
+                            fontSize: 17,
                             fontWeight: FontWeight.w500,
                             color: colors.ink,
                           ),
@@ -275,7 +275,7 @@ class _AppConfirmDialogState extends State<AppConfirmDialog> {
                   Text(
                     widget.title,
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: colors.ink),
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: colors.ink),
                   ),
                   if (widget.message != null) ...[
                     const SizedBox(height: 8),
@@ -419,6 +419,9 @@ class AppOverlayButton extends StatelessWidget {
     this.filled = false,
     this.destructive = false,
     this.loading = false,
+    this.compact = false,
+    this.backgroundColor,
+    this.foregroundColor,
   });
 
   final String label;
@@ -426,18 +429,23 @@ class AppOverlayButton extends StatelessWidget {
   final bool filled;
   final bool destructive;
   final bool loading;
+  final bool compact;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppOverlayColors.of(context);
-    final background = !filled
-        ? colors.chip
-        : destructive
-            ? colors.danger
-            : colors.primary;
-    final foreground = filled ? Colors.white : colors.ink;
+    final background = backgroundColor ??
+        (!filled
+            ? colors.chip
+            : destructive
+                ? colors.danger
+                : colors.primary);
+    final foreground = foregroundColor ?? (filled ? Colors.white : colors.ink);
+    final height = compact ? 44.0 : AppOverlay.buttonHeight;
     return SizedBox(
-      height: AppOverlay.buttonHeight,
+      height: height,
       child: FilledButton(
         onPressed: loading ? null : onPressed,
         style: FilledButton.styleFrom(
@@ -447,13 +455,25 @@ class AppOverlayButton extends StatelessWidget {
           disabledForegroundColor: foreground,
           elevation: 0,
           shadowColor: Colors.transparent,
-          minimumSize: const Size(48, AppOverlay.buttonHeight),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
+          minimumSize: Size(compact ? 44 : 48, height),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(compact ? 12 : 14),
+          ),
+          textStyle: TextStyle(
+            fontSize: compact ? 13 : 15,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         child: loading
             ? InlineLoading(size: InlineLoadingSize.small, color: foreground)
-            : Text(label),
+            : Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+              ),
       ),
     );
   }

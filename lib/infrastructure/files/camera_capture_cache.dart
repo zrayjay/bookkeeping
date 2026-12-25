@@ -5,7 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 class CameraCaptureCache {
   static final _cameraFileName = RegExp(
-    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.+\.jpe?g$',
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.+\.(jpe?g|png|heic|heif)$',
     caseSensitive: false,
   );
 
@@ -84,6 +84,10 @@ class CameraCaptureCache {
 
   static bool _isJpeg(String path) {
     final lower = path.toLowerCase();
-    return lower.endsWith('.jpg') || lower.endsWith('.jpeg');
+    return lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.heic') ||
+        lower.endsWith('.heif');
   }
 }

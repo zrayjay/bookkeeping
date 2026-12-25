@@ -1,5 +1,8 @@
 import '../capture/entities/capture_draft.dart';
 import '../capture/entities/model_settings.dart';
+import '../chat/entities/assistant_profile.dart';
+import '../chat/entities/chat_faq.dart';
+import '../chat/entities/chat_message.dart';
 import '../ledger/entities/account.dart';
 import '../ledger/entities/category.dart';
 import '../ledger/entities/ledger_transaction.dart';
@@ -23,6 +26,12 @@ class LedgerBackup {
     required this.transactions,
     required this.drafts,
     required this.merchantMemory,
+    this.includesAppData = false,
+    this.assistantName = AssistantProfile.defaultName,
+    this.chatFaqs = const [],
+    this.disabledSkillIds = const {},
+    this.chatHistory = const [],
+    this.modelCatalog = const {},
   });
 
   final DateTime exportedAt;
@@ -35,6 +44,12 @@ class LedgerBackup {
   final List<LedgerTransaction> transactions;
   final List<CaptureDraft> drafts;
   final Map<String, String> merchantMemory;
+  final bool includesAppData;
+  final String assistantName;
+  final List<ChatFaq> chatFaqs;
+  final Set<String> disabledSkillIds;
+  final List<ChatMessage> chatHistory;
+  final Map<String, List<String>> modelCatalog;
 }
 
 class BackupPreview {

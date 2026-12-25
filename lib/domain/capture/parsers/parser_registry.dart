@@ -17,12 +17,12 @@ class ParserRegistry {
               ChannelBillParser(
                 id: 'alipay',
                 channel: '支付宝',
-                markers: ['支付宝', 'Alipay', '花呗'],
+                markers: ['支付宝', 'Alipay', '花呗', '碰一下', '账单详情', '全部账单', '收单机构'],
               ),
               ChannelBillParser(
                 id: 'unionpay',
                 channel: '云闪付',
-                markers: ['云闪付', '银联'],
+                markers: ['云闪付'],
               ),
               ChannelBillParser(
                 id: 'generic',

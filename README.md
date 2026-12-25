@@ -1,8 +1,8 @@
 # 记账
 
-Android 优先的本地记账应用。先把每天的收支记下来，并自动计算总账。日常尽量不用逐条手填：付款后截取支付成功页，再从相册识别入账。
+本地记账应用，支持 Android 和 iOS。先把每天的收支记下来，并自动计算总账。日常尽量不用逐条手填：付款后截取支付成功页，再从相册识别入账。
 
-当前开发环境是 Windows，所以第一期只做 Android。账本内核按可扩展结构拆开，后续可以再接自动识屏和 iPhone。
+账本数据留在本机。Android 和 iOS 可以通过扫码或备份文件互相迁移。
 
 ## 当前能力
 
@@ -30,7 +30,7 @@ Android 优先的本地记账应用。先把每天的收支记下来，并自动
 
 ## 本地运行
 
-需要 Flutter、Android SDK 和一台 Android 手机或模拟器。
+需要 Flutter。Android 需要 Android SDK 和一台 Android 手机或模拟器；iOS 需要 macOS、Xcode、CocoaPods，以及一台 iPhone 或模拟器。iOS 最低系统版本是 15.5。
 
 ```bash
 flutter pub get
@@ -46,6 +46,15 @@ Android 构建需要 JDK 17。如果本机默认 Java 版本过高，先执行�
 flutter config --jdk-dir <JDK 17 路径>
 ```
 
+iOS 首次构建前先安装 CocoaPods，然后执行：
+
+```bash
+cd ios
+pod install
+cd ..
+flutter run
+```
+
 ## 使用方式
 
 1. 用微信或支付宝完成付款，停在支付成功页并截屏。
@@ -54,7 +63,9 @@ flutter config --jdk-dir <JDK 17 路径>
 4. 长按流水可以删除记错的一笔。
 5. 如需模型识别，到「我的 → 模型识别」选择厂商，填写 API Key，获取并选择模型，再打开开关。
 
-系统截屏仍会保存在手机相册里，这是 Android 系统行为。应用自己不会再存一份长期截图。
+系统截屏仍会保存在手机相册里。应用自己不会再存一份长期截图。
+
+Android 可以在应用内下载并安装 GitHub Release 里的 APK。iOS 会打开发布页，通过商店或发布渠道更新。
 
 ## 许可
 

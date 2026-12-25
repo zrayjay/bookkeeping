@@ -68,7 +68,7 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
               children: [
                 const Text(
                   '分析',
-                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppTheme.ink),
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.ink),
                 ),
                 const SizedBox(height: 6),
                 const Text('看清这段时间钱花在哪', style: TextStyle(color: AppTheme.secondary)),
@@ -132,7 +132,7 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                               Text(
                                 Money.fromFen(total).formatYuan(withSymbol: false),
                                 style: const TextStyle(
-                                  fontSize: 36,
+                                  fontSize: 32,
                                   fontWeight: FontWeight.w800,
                                   color: AppTheme.ink,
                                   fontFeatures: [FontFeature.tabularFigures()],
@@ -172,7 +172,7 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                         const SizedBox(height: 20),
                         Text(
                           _detailTitle(),
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.ink),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.ink),
                         ),
                         const SizedBox(height: 12),
                         ..._detailPoints(series).map((entry) {
@@ -217,7 +217,7 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                           );
                         }),
                         const SizedBox(height: 16),
-                        const Text('分类占比', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.ink)),
+                        const Text('分类占比', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.ink)),
                         const SizedBox(height: 10),
                         if (ranking.isEmpty)
                           const EmptyState(
@@ -729,7 +729,7 @@ class _CategoryShareChart extends StatelessWidget {
                       Text(
                         centerValue,
                         style: const TextStyle(
-                          fontSize: 22,
+                          fontSize: 20,
                           fontWeight: FontWeight.w800,
                           color: AppTheme.ink,
                           fontFeatures: [FontFeature.tabularFigures()],

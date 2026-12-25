@@ -6,6 +6,7 @@ import '../../app/theme/app_theme.dart';
 import '../../app/theme/category_icon_catalog.dart';
 import '../../app/theme/category_visuals.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/app_toast.dart';
 import '../../core/widgets/error/app_error.dart';
 import '../../core/widgets/loading/button_loading.dart';
 import '../../core/widgets/loading/skeleton_loading.dart';
@@ -62,7 +63,7 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
     if (!mounted) return;
     if (result.isFailure) {
       setState(() => _draftOrder = null);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.failure.message)));
+      showAppToast(context, result.failure.message, tone: AppToastTone.error);
       return;
     }
     ref.read(ledgerTickProvider.notifier).bump();

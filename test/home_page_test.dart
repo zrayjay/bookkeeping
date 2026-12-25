@@ -2,6 +2,7 @@ import 'package:bookkeeping/app/di/providers.dart';
 import 'package:bookkeeping/app/theme/app_theme.dart';
 import 'package:bookkeeping/application/ledger/ledger_commands.dart';
 import 'package:bookkeeping/core/time/clock.dart';
+import 'package:bookkeeping/domain/capture/entities/model_settings.dart';
 import 'package:bookkeeping/domain/ledger/entities/ledger_enums.dart';
 import 'package:bookkeeping/features/home/home_page.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_assistant_profile_store.dart';
@@ -38,9 +39,13 @@ void main() {
 
   Future<void> pumpHome(
     WidgetTester tester,
-    InMemoryLedgerRepository repo,
-  ) async {
-    tester.view.physicalSize = const Size(1080, 2400);
+    InMemoryLedgerRepository repo, {
+    int pendingCount = 0,
+    VoidCallback onOpenInbox = _noop,
+    bool modelReady = false,
+    Size physicalSize = const Size(1080, 2400),
+  }) async {
+    tester.view.physicalSize = physicalSize;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -49,7 +54,16 @@ void main() {
         overrides: [
           ledgerRepositoryProvider.overrideWithValue(repo),
           modelSettingsStoreProvider.overrideWithValue(
-            InMemoryModelSettingsStore(),
+            InMemoryModelSettingsStore(
+              modelReady
+                  ? const ModelSettings(
+                      enabled: true,
+                      baseUrl: 'https://example.com/v1',
+                      apiKey: 'test-key',
+                      model: 'demo-model',
+                    )
+                  : const ModelSettings.disabled(),
+            ),
           ),
           assistantProfileStoreProvider.overrideWithValue(
             InMemoryAssistantProfileStore(),
@@ -63,8 +77,8 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
-          home: const Scaffold(
-            body: HomePage(pendingCount: 0, onOpenInbox: _noop),
+          home: Scaffold(
+            body: HomePage(pendingCount: pendingCount, onOpenInbox: onOpenInbox),
           ),
         ),
       ),
@@ -107,5 +121,49 @@ void main() {
 
     expect(find.text('测试商户'), findsNothing);
     expect(await repo.listTransactions(), isEmpty);
+  });
+
+  testWidgets('pending hint uses icon and stays clear of the assistant button', (
+    tester,
+  ) async {
+    final repo = await seededRepo();
+    var opened = 0;
+    await pumpHome(
+      tester,
+      repo,
+      pendingCount: 1,
+      modelReady: true,
+      onOpenInbox: () => opened += 1,
+      physicalSize: const Size(1080, 2400),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('待确认'), findsNothing);
+    expect(find.byTooltip('小账'), findsOneWidget);
+    expect(find.byTooltip('有 1 笔需要确认'), findsOneWidget);
+    expect(find.text('1'), findsWidgets);
+
+    final pendingButton = find.byTooltip('有 1 笔需要确认');
+    final pendingIcon = tester.widget<Icon>(
+      find.descendant(
+        of: pendingButton,
+        matching: find.byIcon(Icons.pending_actions_rounded),
+      ),
+    );
+    final pendingBadge = tester.widget<Badge>(
+      find.descendant(of: pendingButton, matching: find.byType(Badge)),
+    );
+    expect(pendingIcon.color, AppTheme.primary);
+    expect(pendingBadge.backgroundColor, AppTheme.expense);
+    expect(pendingIcon.color, isNot(pendingBadge.backgroundColor));
+
+    final pending = tester.getRect(pendingButton);
+    final assistant = tester.getRect(find.byTooltip('小账'));
+    expect(pending.right, lessThanOrEqualTo(assistant.left));
+    expect(assistant.right, lessThanOrEqualTo(360));
+
+    await tester.tap(find.byTooltip('有 1 笔需要确认'));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
   });
 }

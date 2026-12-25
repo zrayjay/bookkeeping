@@ -70,7 +70,7 @@ class _MigrationReceivePageState extends State<MigrationReceivePage> {
         const Padding(
           padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
           child: Text(
-            '对准旧手机上的迁移二维码。两台手机需要连接同一个 Wi-Fi，或由其中一台打开热点。',
+            '对准旧手机上的迁移二维码。两台手机需要连接同一个 Wi-Fi，或由其中一台打开热点。如果系统询问本地网络权限，请选择允许。扫码失败时可以改用备份文件。',
             style: TextStyle(fontSize: 12, color: AppTheme.secondary, height: 1.45),
           ),
         ),

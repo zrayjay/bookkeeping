@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/app_toast.dart';
 import '../../core/logging/log_entry.dart';
 import '../../core/logging/log_level.dart';
 import '../../core/logging/log_limits.dart';
@@ -114,7 +115,7 @@ class _LogsPageState extends ConsumerState<LogsPage> {
     final text = await ref.read(appLogStoreProvider).exportText();
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('日志已复制')));
+    showAppToast(context, '日志已复制', tone: AppToastTone.success);
   }
 
   Future<void> _clear() async {
@@ -129,7 +130,7 @@ class _LogsPageState extends ConsumerState<LogsPage> {
     await ref.read(appLogStoreProvider).clear();
     ref.read(logTickProvider.notifier).bump();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('日志已清空')));
+    showAppToast(context, '日志已清空', tone: AppToastTone.success);
   }
 }
 

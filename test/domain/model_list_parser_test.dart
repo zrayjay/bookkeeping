@@ -28,4 +28,10 @@ void main() {
     expect(vendor.id, 'zhipu_coding');
     expect(vendor.name, '智谱 Coding');
   });
+
+  test('resolved ollama url still follows the platform flag', () {
+    final vendor = ModelVendors.byId('ollama');
+    expect(ModelVendors.resolvedBaseUrl(vendor, ios: false), 'http://127.0.0.1:11434/v1');
+    expect(ModelVendors.resolvedBaseUrl(vendor, ios: true), isEmpty);
+  });
 }

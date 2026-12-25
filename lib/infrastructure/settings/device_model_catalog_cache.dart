@@ -67,6 +67,49 @@ class DeviceModelCatalogCache implements ModelCatalogCache {
     await prefs.remove(_key);
   }
 
+  @override
+  Future<Map<String, List<String>>> dump() async {
+    final prefs = await SharedPreferences.getInstance();
+    return _decodeMap(prefs.getString(_key));
+  }
+
+  @override
+  Future<void> replaceAll(Map<String, List<String>> catalogs) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (catalogs.isEmpty) {
+      await prefs.remove(_key);
+      return;
+    }
+    await prefs.setString(
+      _key,
+      jsonEncode({
+        for (final entry in catalogs.entries)
+          entry.key: [
+            for (final model in entry.value)
+              if (model.trim().isNotEmpty) model.trim(),
+          ],
+      }),
+    );
+  }
+
+  static Map<String, List<String>> _decodeMap(String? raw) {
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      return {
+        for (final entry in decoded.entries)
+          if (entry.value is List)
+            entry.key.toString(): [
+              for (final item in entry.value as List)
+                if (item is String && item.trim().isNotEmpty) item.trim(),
+            ],
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
   static String _cacheKey(String vendorId, String baseUrl) {
     var url = baseUrl.trim();
     if (url.endsWith('/')) {

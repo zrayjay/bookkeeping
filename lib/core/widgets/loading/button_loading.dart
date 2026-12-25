@@ -47,16 +47,37 @@ class AppButton extends StatelessWidget {
               size: InlineLoadingSize.small,
               color: foreground,
             )
-          : Row(
+          : Padding(
               key: const ValueKey('label'),
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 18, color: foreground),
-                  const SizedBox(width: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, size: 18, color: foreground),
+                    const SizedBox(width: 6),
+                  ],
+                  if (expand)
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: foreground),
+                      ),
+                    )
+                  else
+                    Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: foreground),
+                    ),
                 ],
-                Text(label, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: foreground)),
-              ],
+              ),
             ),
     );
 

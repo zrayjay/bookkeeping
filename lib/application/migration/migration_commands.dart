@@ -6,7 +6,13 @@ import '../../core/logging/app_log.dart';
 import '../../core/result/result.dart';
 import '../../core/time/clock.dart';
 import '../../domain/capture/entities/model_settings.dart';
+import '../../domain/capture/ports/model_catalog_cache.dart';
 import '../../domain/capture/ports/model_settings_store.dart';
+import '../../domain/chat/entities/assistant_profile.dart';
+import '../../domain/chat/ports/assistant_profile_store.dart';
+import '../../domain/chat/ports/chat_faq_store.dart';
+import '../../domain/chat/ports/chat_history_store.dart';
+import '../../domain/chat/ports/chat_skill_store.dart';
 import '../../domain/ledger/repositories/ledger_repository.dart';
 import '../../domain/migration/ledger_backup.dart';
 import '../../infrastructure/migration/ledger_backup_codec.dart';
@@ -18,18 +24,40 @@ class ExportLedgerBackup {
     required BudgetStore budgetStore,
     required ModelSettingsStore settingsStore,
     required Clock clock,
+    AssistantProfileStore? assistantStore,
+    ChatFaqStore? faqStore,
+    ChatSkillStore? skillStore,
+    ChatHistoryStore? historyStore,
+    ModelCatalogCache? catalogCache,
     LedgerBackupCodec? codec,
   })  : _repository = repository,
         _budgetStore = budgetStore,
         _settingsStore = settingsStore,
         _clock = clock,
+        _assistantStore = assistantStore,
+        _faqStore = faqStore,
+        _skillStore = skillStore,
+        _historyStore = historyStore,
+        _catalogCache = catalogCache,
         _codec = codec ?? const LedgerBackupCodec();
 
   final LedgerRepository _repository;
   final BudgetStore _budgetStore;
   final ModelSettingsStore _settingsStore;
   final Clock _clock;
+  final AssistantProfileStore? _assistantStore;
+  final ChatFaqStore? _faqStore;
+  final ChatSkillStore? _skillStore;
+  final ChatHistoryStore? _historyStore;
+  final ModelCatalogCache? _catalogCache;
   final LedgerBackupCodec _codec;
+
+  bool get _includesAppData =>
+      _assistantStore != null &&
+      _faqStore != null &&
+      _skillStore != null &&
+      _historyStore != null &&
+      _catalogCache != null;
 
   Future<Result<List<int>>> call() async {
     try {
@@ -52,6 +80,14 @@ class ExportLedgerBackup {
         transactions: await _repository.listTransactions(),
         drafts: await _repository.listDrafts(),
         merchantMemory: await _repository.listMerchantMemory(),
+        includesAppData: _includesAppData,
+        assistantName: _includesAppData
+            ? (await _assistantStore!.load()).name
+            : AssistantProfile.defaultName,
+        chatFaqs: _includesAppData ? await _faqStore!.load() : const [],
+        disabledSkillIds: _includesAppData ? await _skillStore!.loadDisabledIds() : const {},
+        chatHistory: _includesAppData ? await _historyStore!.load() : const [],
+        modelCatalog: _includesAppData ? await _catalogCache!.dump() : const {},
       );
       final bytes = _codec.encode(backup);
       await AppLog.info('migration', '已导出备份，账单 ${backup.transactions.length} 笔');
@@ -88,13 +124,35 @@ class RestoreLedgerBackup {
     required LedgerRepository repository,
     required BudgetStore budgetStore,
     required ModelSettingsStore settingsStore,
+    AssistantProfileStore? assistantStore,
+    ChatFaqStore? faqStore,
+    ChatSkillStore? skillStore,
+    ChatHistoryStore? historyStore,
+    ModelCatalogCache? catalogCache,
   })  : _repository = repository,
         _budgetStore = budgetStore,
-        _settingsStore = settingsStore;
+        _settingsStore = settingsStore,
+        _assistantStore = assistantStore,
+        _faqStore = faqStore,
+        _skillStore = skillStore,
+        _historyStore = historyStore,
+        _catalogCache = catalogCache;
 
   final LedgerRepository _repository;
   final BudgetStore _budgetStore;
   final ModelSettingsStore _settingsStore;
+  final AssistantProfileStore? _assistantStore;
+  final ChatFaqStore? _faqStore;
+  final ChatSkillStore? _skillStore;
+  final ChatHistoryStore? _historyStore;
+  final ModelCatalogCache? _catalogCache;
+
+  bool get _canRestoreAppData =>
+      _assistantStore != null &&
+      _faqStore != null &&
+      _skillStore != null &&
+      _historyStore != null &&
+      _catalogCache != null;
 
   Future<Result<void>> call(LedgerBackup backup) async {
     final previousAccounts = await _repository.listAccounts();
@@ -104,6 +162,12 @@ class RestoreLedgerBackup {
     final previousMemory = await _repository.listMerchantMemory();
     final previousBudget = await _budgetStore.loadMonthlyFen();
     final previousSettings = await _settingsStore.load();
+    final restoreAppData = backup.includesAppData && _canRestoreAppData;
+    final previousAssistant = restoreAppData ? await _assistantStore!.load() : null;
+    final previousFaqs = restoreAppData ? await _faqStore!.load() : null;
+    final previousSkills = restoreAppData ? await _skillStore!.loadDisabledIds() : null;
+    final previousHistory = restoreAppData ? await _historyStore!.load() : null;
+    final previousCatalog = restoreAppData ? await _catalogCache!.dump() : null;
     var ledgerReplaced = false;
     try {
       await _repository.replaceLedger(
@@ -124,6 +188,13 @@ class RestoreLedgerBackup {
           vendorId: backup.modelSettings.vendorId,
         ),
       );
+      if (restoreAppData) {
+        await _assistantStore!.save(AssistantProfile(name: backup.assistantName));
+        await _faqStore!.save(backup.chatFaqs);
+        await _skillStore!.saveDisabledIds(backup.disabledSkillIds);
+        await _historyStore!.save(backup.chatHistory);
+        await _catalogCache!.replaceAll(backup.modelCatalog);
+      }
       await AppLog.info(
         'migration',
         '已从 ${backup.platform} 备份恢复，账单 ${backup.transactions.length} 笔',
@@ -144,6 +215,13 @@ class RestoreLedgerBackup {
         );
         await _budgetStore.saveMonthlyFen(previousBudget);
         await _settingsStore.save(previousSettings);
+        if (restoreAppData) {
+          await _assistantStore!.save(previousAssistant!);
+          await _faqStore!.save(previousFaqs!);
+          await _skillStore!.saveDisabledIds(previousSkills!);
+          await _historyStore!.save(previousHistory!);
+          await _catalogCache!.replaceAll(previousCatalog!);
+        }
         return const Failure(AppFailure(FailureCode.migrationFailed, '恢复备份失败，当前账本未改动'));
       } catch (rollbackError, rollbackStack) {
         await AppLog.error('migration', '恢复备份回滚失败', error: rollbackError, stackTrace: rollbackStack);

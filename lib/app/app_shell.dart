@@ -10,6 +10,7 @@ import '../application/capture/capture_batch.dart';
 import '../domain/capture/entities/capture_input.dart';
 import '../domain/ledger/entities/ledger_enums.dart';
 import '../infrastructure/files/camera_capture_cache.dart';
+import '../infrastructure/files/capture_image_picker.dart';
 import '../infrastructure/settings/device_capture_pending_store.dart';
 import '../features/assets/assets_page.dart';
 import '../features/charts/charts_page.dart';
@@ -22,6 +23,7 @@ import '../core/widgets/loading/loading_overlay.dart';
 import 'camera_pick_error.dart';
 import 'di/providers.dart';
 import 'theme/app_theme.dart';
+import 'widgets/app_toast.dart';
 import 'widgets/quick_record_sheet.dart';
 
 class AppShell extends ConsumerStatefulWidget {
@@ -71,7 +73,8 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
   }
 
   Future<void> _recoverLostScreenshots() async {
-    if (!Platform.isAndroid || _capturing || !mounted) return;
+    if (_capturing || !mounted) return;
+    if (!ref.read(platformCapabilitiesProvider).recoversLostPickerData) return;
     try {
       final lost = await ImagePicker().retrieveLostData();
       if (!mounted || lost.isEmpty) return;
@@ -94,7 +97,10 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
   Future<void> _recognizeScreenshot() async {
     if (_capturing) return;
     final picker = ImagePicker();
-    final files = await picker.pickMultiImage(limit: CaptureBatchSummary.maxBatchSize);
+    final files = await pickCaptureScreenshots(
+      picker,
+      limit: CaptureBatchSummary.maxBatchSize,
+    );
     if (files.isEmpty) {
       return;
     }
@@ -107,10 +113,7 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
     final pending = DeviceCapturePendingStore();
     await pending.markCamera();
     try {
-      final file = await ImagePicker().pickImage(
-        source: ImageSource.camera,
-        preferredCameraDevice: CameraDevice.rear,
-      );
+      final file = await pickCapturePhoto(ImagePicker());
       if (file == null) {
         await pending.clearCamera();
         await _cameraCache.deleteEmptyFiles();
@@ -122,7 +125,7 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
       await pending.clearCamera();
       await _cameraCache.deleteEmptyFiles();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(cameraPickErrorMessage(error))));
+      showAppToast(context, cameraPickErrorMessage(error), tone: AppToastTone.error);
     } finally {
       _openingCamera = false;
     }
@@ -189,7 +192,11 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
           );
       if (!mounted) return;
       ref.read(ledgerTickProvider.notifier).bump();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(summary.message)));
+      showAppToast(
+        context,
+        summary.message,
+        tone: summary.hasDrafts ? AppToastTone.info : AppToastTone.success,
+      );
       if (summary.hasDrafts) {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const InboxPage()),
@@ -198,7 +205,7 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
     } catch (error) {
       if (!mounted) return;
       final failLabel = fromCamera ? '拍照识别失败' : '截图识别失败';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$failLabel：$error')));
+      showAppToast(context, '$failLabel：$error', tone: AppToastTone.error);
     } finally {
       if (fromCamera) {
         for (final file in selected) {

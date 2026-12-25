@@ -78,6 +78,9 @@ class ModelBillMapper {
     if (value.contains('refund') || value.contains('退款')) {
       return TransactionType.refund;
     }
+    if (value.contains('支付') || value.contains('付款') || value.contains('expense') || value.contains('支出')) {
+      return TransactionType.expense;
+    }
     if (value.contains('income') || value.contains('收入') || value.contains('收款')) {
       return TransactionType.income;
     }

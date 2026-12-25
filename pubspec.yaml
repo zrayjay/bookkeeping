@@ -80,12 +80,8 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
-    - assets/icons/master/
-    - assets/icons/ios/
-    - assets/icons/android/
-    - assets/icons/sizes/
-    - assets/icons/brand/
-    - assets/icons/ai/
+    - assets/icons/sizes/icon-72.png
+    - assets/icons/ai/assistant.png
     - LICENSE
 
   # To add assets to your application, add an assets section, like this:

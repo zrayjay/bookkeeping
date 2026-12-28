@@ -20,6 +20,7 @@ class ParsedImportEntry {
     required this.fingerprint,
     this.counterAccountId,
     this.categoryExplicit = false,
+    this.createCategoryName,
   });
 
   final TransactionType type;
@@ -32,6 +33,7 @@ class ParsedImportEntry {
   final String note;
   final String fingerprint;
   final bool categoryExplicit;
+  final String? createCategoryName;
 }
 
 class ImportPreviewRow {

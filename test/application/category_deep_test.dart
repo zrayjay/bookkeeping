@@ -295,8 +295,10 @@ void main() {
           now: clock.now(),
         )
         .requireValue;
-    expect(afterDelete.rows[0].entry!.categoryId, 'other');
+    expect(afterDelete.rows[0].entry!.createCategoryName, '吃饭');
+    expect(afterDelete.rows[0].message, '将新增分类「吃饭」');
     expect(afterDelete.rows[1].entry!.categoryId, 'other');
+    expect(afterDelete.rows[1].entry!.createCategoryName, isNull);
   });
 
   test('official WeChat category still maps after renaming the built-in category', () async {
@@ -329,10 +331,16 @@ void main() {
     expect(preview.requireValue.readyCount, 3);
     final committed = await CommitLedgerImport(repo, clock).call(preview.requireValue);
     expect(committed.requireValue.imported, 3);
-    final ids = (await repo.listCategories()).map((item) => item.id).toSet();
+    final categories = await repo.listCategories();
+    expect(categories.any((item) => item.name == '不存在分类' && item.type == TransactionType.expense), isTrue);
+    final ids = categories.map((item) => item.id).toSet();
     for (final tx in await repo.listTransactions()) {
       expect(ids.contains(tx.categoryId), isTrue);
     }
+    expect(
+      (await repo.listTransactions()).firstWhere((item) => item.merchant == '未知店').categoryId,
+      categories.firstWhere((item) => item.name == '不存在分类').id,
+    );
   });
 
   test('screenshot categorizer follows renamed, custom and deleted categories', () async {

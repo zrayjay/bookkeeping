@@ -6,6 +6,7 @@ import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/category_visuals.dart';
 import '../../app/widgets/app_widgets.dart';
+import '../../app/widgets/glass_segmented_tabs.dart';
 import '../../application/ledger/ledger_commands.dart';
 import '../../core/widgets/loading/button_loading.dart';
 import '../../core/widgets/loading/page_loading.dart';
@@ -60,6 +61,22 @@ class _RecordPageState extends ConsumerState<RecordPage> {
     super.dispose();
   }
 
+  void _selectType(TransactionType type) {
+    if (_type == type) return;
+    setState(() {
+      final nextIncome = type == TransactionType.income;
+      final currentIncome = _type == TransactionType.income;
+      _type = type;
+      _error = null;
+      if (nextIncome != currentIncome) {
+        _categoryId = null;
+      }
+      if (type != TransactionType.transfer) {
+        _counterAccountId = null;
+      }
+    });
+  }
+
   Future<void> _pickDate() async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -90,15 +107,7 @@ class _RecordPageState extends ConsumerState<RecordPage> {
     });
     try {
       final accounts = ref.read(accountsProvider).value ?? [];
-      final remaining = (ref.read(categoriesProvider).value ?? [])
-          .where(
-            (item) => _type == TransactionType.income
-                ? item.type == TransactionType.income
-                : item.type == TransactionType.expense,
-          )
-          .toList();
-      final categoryId =
-          _categoryId ?? (remaining.isEmpty ? null : remaining.first.id);
+      final categoryId = _categoryId;
       final accountId =
           _accountId ?? (accounts.isEmpty ? null : accounts.first.id);
       if (accountId == null) {
@@ -137,10 +146,10 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                 .call(
                   UpdateTransactionCommand(
                     id: editing.id,
-                    type: editing.type,
+                    type: _type,
                     amountYuan: _amount.text,
                     accountId: accountId,
-                    counterAccountId: editing.type == TransactionType.transfer
+                    counterAccountId: _type == TransactionType.transfer
                         ? _counterAccountId
                         : null,
                     categoryId: categoryId,
@@ -180,13 +189,20 @@ class _RecordPageState extends ConsumerState<RecordPage> {
     if (_accountId == null || accounts.every((item) => item.id != _accountId)) {
       _accountId = accounts.isEmpty ? null : accounts.first.id;
     }
-    if (_categoryId == null ||
-        categories.every((item) => item.id != _categoryId)) {
-      _categoryId = categories.isEmpty ? null : categories.first.id;
+    final categoryValid =
+        _categoryId != null && categories.any((item) => item.id == _categoryId);
+    if (categoriesAsync.hasValue && !categoryValid) {
+      _categoryId =
+          !_editing && categories.isNotEmpty ? categories.first.id : null;
     }
 
     Future<void> addCategory() async {
-      final created = await showCategoryEditor(context: context, type: _type);
+      final created = await showCategoryEditor(
+        context: context,
+        type: _type == TransactionType.income
+            ? TransactionType.income
+            : TransactionType.expense,
+      );
       if (created == null || !mounted) return;
       ref.read(ledgerTickProvider.notifier).bump();
       setState(() => _categoryId = created.id);
@@ -208,53 +224,31 @@ class _RecordPageState extends ConsumerState<RecordPage> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
               children: [
-                if (!_editing)
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: AppTheme.surface,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      children: [
-                        _TypeTab(
-                          label: '支出',
-                          selected: _type == TransactionType.expense,
-                          onTap: () => setState(() {
-                            _type = TransactionType.expense;
-                            _categoryId = null;
-                          }),
-                        ),
-                        _TypeTab(
-                          label: '收入',
-                          selected: _type == TransactionType.income,
-                          onTap: () => setState(() {
-                            _type = TransactionType.income;
-                            _categoryId = null;
-                          }),
-                        ),
-                        _TypeTab(
-                          label: '转账',
-                          selected: _type == TransactionType.transfer,
-                          onTap: () => setState(() {
-                            _type = TransactionType.transfer;
-                            _categoryId = null;
-                          }),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      '类型：${_type.label}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.secondary,
-                      ),
-                    ),
-                  ),
+                GlassSegmentedTabs(
+                  labels: [
+                    '支出',
+                    '收入',
+                    '转账',
+                    if (_editing &&
+                        widget.transaction!.type == TransactionType.refund)
+                      '退款',
+                  ],
+                  selectedIndex: switch (_type) {
+                    TransactionType.expense => 0,
+                    TransactionType.income => 1,
+                    TransactionType.transfer => 2,
+                    TransactionType.refund => 3,
+                  },
+                  onSelect: (index) {
+                    const types = [
+                      TransactionType.expense,
+                      TransactionType.income,
+                      TransactionType.transfer,
+                      TransactionType.refund,
+                    ];
+                    _selectType(types[index]);
+                  },
+                ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: _amount,
@@ -494,13 +488,6 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                     ],
                   ),
                 ],
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    _error!,
-                    style: const TextStyle(color: AppTheme.expense),
-                  ),
-                ],
               ],
             ),
           ),
@@ -508,15 +495,25 @@ class _RecordPageState extends ConsumerState<RecordPage> {
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: SizedBox(
-                width: double.infinity,
-                child: AppButton(
-                  label: _editing ? '保存修改' : '保存',
-                  filled: true,
-                  expand: true,
-                  loading: _saving,
-                  onPressed: _saving || metaLoading ? null : _save,
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_error != null) ...[
+                    Text(
+                      _error!,
+                      style: const TextStyle(color: AppTheme.expense),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  AppButton(
+                    label: _editing ? '保存修改' : '保存',
+                    filled: true,
+                    expand: true,
+                    loading: _saving,
+                    onPressed: _saving || metaLoading ? null : _save,
+                  ),
+                ],
               ),
             ),
           ),
@@ -526,39 +523,3 @@ class _RecordPageState extends ConsumerState<RecordPage> {
   }
 }
 
-class _TypeTab extends StatelessWidget {
-  const _TypeTab({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          height: 42,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? AppTheme.primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? Colors.white : AppTheme.secondary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

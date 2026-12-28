@@ -132,6 +132,8 @@ void main() {
     expect(preview.requireValue.rows[0].entry!.categoryId, 'food');
     expect(preview.requireValue.rows[0].entry!.note, '黄大叔南宁老友粉外卖订单');
     expect(preview.requireValue.rows[1].entry!.type, TransactionType.refund);
+    expect(preview.requireValue.rows[1].entry!.createCategoryName, '退款');
+    expect(preview.requireValue.rows[1].message, '将新增分类「退款」');
     expect(preview.requireValue.rows[2].entry!.type, TransactionType.transfer);
     expect(preview.requireValue.rows[2].entry!.accountId, 'alipay');
     expect(preview.requireValue.rows[2].entry!.counterAccountId, 'bank');
@@ -399,5 +401,22 @@ void main() {
       bytes: utf8.encode('日期,类型,金额,分类,支付方式,商户\n2026-12-01,支出,12.50,餐饮,现金,食堂\n'),
     );
     expect(csv.requireValue.rows.length, 2);
+  });
+
+  test('rejects category names longer than 8 characters', () {
+    final preview = parser.parse(
+      fileName: 'a.csv',
+      table: const SpreadsheetTable([
+        ['日期', '类型', '金额', '分类', '支付方式', '商户'],
+        ['2026-12-21', '支出', '16.00', '一二三四五六七八九', '微信', '面馆'],
+      ]),
+      accounts: _accounts,
+      categories: _categories,
+      now: now,
+    );
+
+    expect(preview.requireValue.readyCount, 0);
+    expect(preview.requireValue.rows.single.status, ImportRowStatus.error);
+    expect(preview.requireValue.rows.single.message, '分类名称最多 8 个字');
   });
 }

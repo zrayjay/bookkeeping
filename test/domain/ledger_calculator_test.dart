@@ -45,6 +45,7 @@ void main() {
       now: now,
     );
 
+    expect(summary.month, DateTime(2026, 12));
     expect(summary.todayExpense.fen, 1500);
     expect(summary.todayIncome.fen, 8000);
     expect(summary.todayBalance.fen, 6500);

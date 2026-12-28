@@ -76,6 +76,7 @@ import '../../infrastructure/settings/device_model_catalog_cache.dart';
 import '../../infrastructure/settings/device_model_settings_store.dart';
 import '../../infrastructure/update/device_update_installer.dart';
 import '../../infrastructure/update/github_release_catalog.dart';
+import '../widgets/app_widgets.dart';
 
 final clockProvider = Provider<Clock>((ref) => const SystemClock());
 
@@ -520,10 +521,7 @@ class SelectedMonth extends Notifier<DateTime> {
   }
 
   void setMonth(DateTime month) {
-    final now = DateTime.now();
-    final current = DateTime(now.year, now.month);
-    final next = DateTime(month.year, month.month);
-    state = next.isAfter(current) ? current : next;
+    state = clampSelectableMonth(month);
   }
 }
 

@@ -363,7 +363,7 @@ class UpdateDraft {
       return const Failure(AppFailure(FailureCode.invalidCategory, '请选择分类'));
     }
     final expected = draft.type == TransactionType.income ? TransactionType.income : TransactionType.expense;
-    if (draft.type != TransactionType.transfer && category.first.type != expected) {
+    if (category.first.type != expected) {
       return const Failure(AppFailure(FailureCode.invalidCategory, '分类和收支类型不一致'));
     }
     await _repository.saveDraft(draft);

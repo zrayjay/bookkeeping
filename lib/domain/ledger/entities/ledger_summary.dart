@@ -14,6 +14,7 @@ class CategorySpend {
 
 class LedgerSummary {
   const LedgerSummary({
+    required this.month,
     required this.todayExpense,
     required this.todayIncome,
     required this.monthExpense,
@@ -21,6 +22,7 @@ class LedgerSummary {
     required this.monthCategorySpend,
   });
 
+  final DateTime month;
   final Money todayExpense;
   final Money todayIncome;
   final Money monthExpense;

@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -24,6 +25,7 @@ import 'camera_pick_error.dart';
 import 'di/providers.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_toast.dart';
+import 'widgets/liquid_glass_lens.dart';
 import 'widgets/quick_record_sheet.dart';
 
 class AppShell extends ConsumerStatefulWidget {
@@ -365,7 +367,7 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
   }
 }
 
-class _AppTabBar extends StatelessWidget {
+class _AppTabBar extends StatefulWidget {
   const _AppTabBar({
     required this.index,
     required this.pendingCount,
@@ -384,9 +386,23 @@ class _AppTabBar extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final VoidCallback? onCenterTap;
 
+  @override
+  State<_AppTabBar> createState() => _AppTabBarState();
+}
+
+class _AppTabBarState extends State<_AppTabBar> with SingleTickerProviderStateMixin {
+  static final _spring = SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 420),
+    bounce: 0.18,
+  );
+
+  late final AnimationController _lensController;
+  double _fromSlot = 0;
+  double _toSlot = 0;
+
   int get _selectedSlot {
-    if (menuOpen) return 2;
-    return switch (index) {
+    if (widget.menuOpen) return 2;
+    return switch (widget.index) {
       0 => 0,
       1 => 1,
       2 => 3,
@@ -394,12 +410,51 @@ class _AppTabBar extends StatelessWidget {
     };
   }
 
+  double get _slot {
+    final t = _lensController.value.clamp(0.0, 1.18);
+    return _fromSlot + (_toSlot - _fromSlot) * t;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _fromSlot = _selectedSlot.toDouble();
+    _toSlot = _fromSlot;
+    _lensController = AnimationController.unbounded(vsync: this, value: 1);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppTabBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = _selectedSlot.toDouble();
+    if (next == _toSlot) return;
+    _fromSlot = _slot;
+    _toSlot = next;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _lensController.value = 1;
+      return;
+    }
+    _lensController.animateWith(
+      SpringSimulation(_spring, 0, 1, _lensController.velocity),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lensController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    const trackRadius = 22.0;
+    const lensInset = 7.0;
+    const lensRadius = trackRadius - lensInset;
+    final radius = BorderRadius.circular(trackRadius);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(32),
-        boxShadow: const [
+      decoration: ShapeDecoration(
+        shape: RoundedSuperellipseBorder(borderRadius: radius),
+        shadows: const [
           BoxShadow(
             color: Color(0x14101828),
             blurRadius: 20,
@@ -407,66 +462,74 @@ class _AppTabBar extends StatelessWidget {
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(32),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: const Color(0x73FFFFFF),
-              borderRadius: BorderRadius.circular(32),
-              border: Border.all(color: const Color(0xB3FFFFFF)),
-            ),
-            child: SizedBox(
-              height: height,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final slotWidth = constraints.maxWidth / 5;
+      child: ClipRSuperellipse(
+        borderRadius: radius,
+        child: SizedBox(
+          height: widget.height,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final slotWidth = constraints.maxWidth / 5;
+              final lensWidth = slotWidth - lensInset * 2;
+              final lensHeight = widget.height - lensInset * 2;
+              return AnimatedBuilder(
+                animation: _lensController,
+                builder: (context, _) {
+                  final travel = (_toSlot - _fromSlot).abs();
+                  final speed = _lensController.velocity.abs();
+                  final stretch = (speed * 0.045 * travel.clamp(0.0, 2.0)).clamp(0.0, 0.12);
+                  final stretchX = 1 + stretch;
+                  final stretchY = 1 - stretch * 0.55;
+                  final centerX = (_slot + 0.5) * slotWidth;
                   return Stack(
                     children: [
-                      AnimatedPositioned(
-                        duration: const Duration(milliseconds: 320),
-                        curve: Curves.easeOutCubic,
-                        left: _selectedSlot * slotWidth + 7,
-                        top: 7,
-                        width: slotWidth - 14,
-                        height: height - 14,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: const Color(0xCCFFFFFF),
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(color: const Color(0xE6FFFFFF)),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x142F6BFF),
-                                blurRadius: 12,
-                                offset: Offset(0, 2),
+                      Positioned.fill(
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                          child: DecoratedBox(
+                            decoration: ShapeDecoration(
+                              color: const Color(0x8CFFFFFF),
+                              shape: RoundedSuperellipseBorder(
+                                borderRadius: radius,
+                                side: const BorderSide(color: Color(0xB3FFFFFF)),
                               ),
-                            ],
+                            ),
                           ),
+                        ),
+                      ),
+                      Positioned(
+                        key: const ValueKey('liquid-glass-lens'),
+                        left: centerX - lensWidth / 2,
+                        top: lensInset,
+                        width: lensWidth,
+                        height: lensHeight,
+                        child: LiquidGlassLens(
+                          stretchX: stretchX,
+                          stretchY: stretchY,
+                          enableShader: !_lensController.isAnimating,
+                          borderRadius: lensRadius,
                         ),
                       ),
                       Row(
                         children: [
-                          _TabItem(icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, label: '首页', selected: !menuOpen && index == 0, badge: pendingCount, onTap: () => onSelect(0)),
-                          _TabItem(icon: Icons.pie_chart_outline_rounded, selectedIcon: Icons.pie_chart_rounded, label: '分析', selected: !menuOpen && index == 1, onTap: () => onSelect(1)),
+                          _TabItem(icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, label: '首页', selected: !widget.menuOpen && widget.index == 0, badge: widget.pendingCount, onTap: () => widget.onSelect(0)),
+                          _TabItem(icon: Icons.pie_chart_outline_rounded, selectedIcon: Icons.pie_chart_rounded, label: '分析', selected: !widget.menuOpen && widget.index == 1, onTap: () => widget.onSelect(1)),
                           _TabItem(
                             icon: Icons.add_circle_outline,
                             selectedIcon: Icons.add_circle_rounded,
                             label: '记账',
-                            selected: menuOpen,
-                            loading: capturing,
-                            onTap: onCenterTap ?? () {},
+                            selected: widget.menuOpen,
+                            loading: widget.capturing,
+                            onTap: widget.onCenterTap ?? () {},
                           ),
-                          _TabItem(icon: Icons.account_balance_wallet_outlined, selectedIcon: Icons.account_balance_wallet_rounded, label: '资产', selected: !menuOpen && index == 2, onTap: () => onSelect(2)),
-                          _TabItem(icon: Icons.person_outline_rounded, selectedIcon: Icons.person_rounded, label: '我的', selected: !menuOpen && index == 3, onTap: () => onSelect(3)),
+                          _TabItem(icon: Icons.account_balance_wallet_outlined, selectedIcon: Icons.account_balance_wallet_rounded, label: '资产', selected: !widget.menuOpen && widget.index == 2, onTap: () => widget.onSelect(2)),
+                          _TabItem(icon: Icons.person_outline_rounded, selectedIcon: Icons.person_rounded, label: '我的', selected: !widget.menuOpen && widget.index == 3, onTap: () => widget.onSelect(3)),
                         ],
                       ),
                     ],
                   );
                 },
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
@@ -499,7 +562,7 @@ class _TabItem extends StatelessWidget {
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(15),
         child: TweenAnimationBuilder<Color?>(
           tween: ColorTween(end: color),
           duration: const Duration(milliseconds: 240),

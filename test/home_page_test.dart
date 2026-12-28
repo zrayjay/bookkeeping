@@ -166,4 +166,209 @@ void main() {
     await tester.pumpAndSettle();
     expect(opened, 1);
   });
+
+  testWidgets('pulling down at the top shows next month after release', (
+    tester,
+  ) async {
+    final repo = await seededRepo();
+    await pumpHome(tester, repo);
+    final now = DateTime.now();
+    final previous = DateTime(now.year, now.month - 1);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomePage)),
+    );
+    container.read(selectedMonthProvider.notifier).setMonth(previous);
+    await tester.pumpAndSettle();
+    expect(find.text('${previous.year}年${previous.month}月'), findsOneWidget);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(ListView)),
+    );
+    await gesture.moveBy(const Offset(0, 48));
+    await tester.pump();
+    expect(find.text('下拉查看下个月'), findsOneWidget);
+
+    await gesture.moveBy(const Offset(0, 80));
+    await tester.pump();
+    expect(find.text('松开可查看下个月'), findsOneWidget);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
+    expect(find.text('测试商户'), findsOneWidget);
+  });
+
+  testWidgets('pulling past the bottom opens last month', (tester) async {
+    final repo = await seededRepo();
+    await pumpHome(tester, repo);
+    final now = DateTime.now();
+    final previous = DateTime(now.year, now.month - 1);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(ListView)),
+    );
+    await gesture.moveBy(const Offset(0, -48));
+    await tester.pump();
+    expect(find.text('继续下拉查看上个月'), findsOneWidget);
+
+    await gesture.moveBy(const Offset(0, -80));
+    await tester.pump();
+    expect(find.text('松开可查看上个月'), findsOneWidget);
+
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.text('测试商户'), findsOneWidget);
+    expect(find.text('这个月还没有账'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('这个月还没有账')).dy,
+      greaterThan(tester.getTopLeft(find.text('测试商户')).dy),
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.text('${previous.year}年${previous.month}月'), findsOneWidget);
+    expect(find.text('这个月还没有账'), findsOneWidget);
+    expect(find.text('测试商户'), findsNothing);
+  });
+
+  testWidgets('returning to the start after a top pull does not change month', (
+    tester,
+  ) async {
+    final repo = await seededRepo();
+    await pumpHome(tester, repo);
+    final now = DateTime.now();
+    final previous = DateTime(now.year, now.month - 1);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomePage)),
+    );
+    container.read(selectedMonthProvider.notifier).setMonth(previous);
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(ListView)),
+    );
+    await gesture.moveBy(const Offset(0, 128));
+    await tester.pump();
+    expect(find.text('松开可查看下个月'), findsOneWidget);
+
+    await gesture.moveBy(const Offset(0, -128));
+    await tester.pump();
+    expect(find.text('松开可查看下个月'), findsNothing);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('${previous.year}年${previous.month}月'), findsOneWidget);
+    expect(find.text('${now.year}年${now.month}月'), findsNothing);
+  });
+
+  testWidgets('returning to the start after a bottom pull does not change month', (
+    tester,
+  ) async {
+    final repo = await seededRepo();
+    await pumpHome(tester, repo);
+    final now = DateTime.now();
+    final previous = DateTime(now.year, now.month - 1);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(ListView)),
+    );
+    await gesture.moveBy(const Offset(0, -128));
+    await tester.pump();
+    expect(find.text('松开可查看上个月'), findsOneWidget);
+
+    await gesture.moveBy(const Offset(0, 128));
+    await tester.pump();
+    expect(find.text('松开可查看上个月'), findsNothing);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
+    expect(find.text('${previous.year}年${previous.month}月'), findsNothing);
+  });
+
+  testWidgets('month pull stops at the earliest month and never opens a future month', (
+    tester,
+  ) async {
+    final repo = await seededRepo();
+    await pumpHome(tester, repo);
+    final now = DateTime.now();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomePage)),
+    );
+
+    expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
+    final futureGesture = await tester.startGesture(
+      tester.getCenter(find.byType(ListView)),
+    );
+    await futureGesture.moveBy(const Offset(0, 120));
+    await tester.pump();
+    expect(find.text('已经是最新月份'), findsOneWidget);
+    await futureGesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
+
+    container.read(selectedMonthProvider.notifier).setMonth(DateTime(2020, 1));
+    await tester.pumpAndSettle();
+    expect(find.text('2020年1月'), findsOneWidget);
+
+    final earliestGesture = await tester.startGesture(
+      tester.getCenter(find.text('这个月还没有账')),
+    );
+    await earliestGesture.moveBy(const Offset(0, -120));
+    await tester.pump();
+    expect(find.text('已经是最早月份'), findsOneWidget);
+    await earliestGesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('2020年1月'), findsOneWidget);
+
+    container
+        .read(selectedMonthProvider.notifier)
+        .setMonth(DateTime(now.year, now.month + 1));
+    await tester.pumpAndSettle();
+    expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
+
+    container.read(selectedMonthProvider.notifier).setMonth(DateTime(2019, 12));
+    await tester.pumpAndSettle();
+    expect(find.text('2020年1月'), findsOneWidget);
+    expect(find.text('2019年12月'), findsNothing);
+  });
+
+  testWidgets('switching month does not keep the previous month totals', (
+    tester,
+  ) async {
+    final repo = await seededRepo();
+    final now = DateTime.now();
+    final previous = DateTime(now.year, now.month - 1, 8, 12);
+    await AddManualEntry(repo, FixedClock(now)).call(
+      AddManualEntryCommand(
+        type: TransactionType.expense,
+        amountYuan: '88.00',
+        accountId: 'cash',
+        categoryId: 'food',
+        merchant: '上月商户',
+        note: '',
+        occurredAt: previous,
+      ),
+    );
+    await pumpHome(tester, repo);
+    expect(find.text('12.50'), findsWidgets);
+    expect(find.text('88.00'), findsNothing);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomePage)),
+    );
+    container
+        .read(selectedMonthProvider.notifier)
+        .setMonth(DateTime(previous.year, previous.month));
+    await tester.pumpAndSettle();
+
+    expect(find.text('${previous.year}年${previous.month}月'), findsOneWidget);
+    expect(find.text('上月商户'), findsOneWidget);
+    expect(find.text('88.00'), findsWidgets);
+    expect(find.text('12.50'), findsNothing);
+    expect(find.text('测试商户'), findsNothing);
+  });
 }

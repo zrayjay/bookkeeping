@@ -187,7 +187,7 @@ Future<AppFailure?> _validateRefs({
     return const AppFailure(FailureCode.invalidCategory, '请选择分类');
   }
   final expectedType = type == TransactionType.income ? TransactionType.income : TransactionType.expense;
-  if (type != TransactionType.transfer && category.first.type != expectedType) {
+  if (category.first.type != expectedType) {
     return const AppFailure(FailureCode.invalidCategory, '分类和收支类型不一致');
   }
   return null;

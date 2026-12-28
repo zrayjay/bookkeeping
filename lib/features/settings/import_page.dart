@@ -350,7 +350,7 @@ class _GuideCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             const Text(
-              '分类、支付方式可留空。旧表格里的账户列也可以导入。微信、支付宝导出的 Excel 可直接导入。交易关闭不计入收支，重复账单会自动跳过。',
+              '分类、支付方式可留空。没有的分类会在导入时自动新增。旧表格里的账户列也可以导入。微信、支付宝导出的 Excel 可直接导入。交易关闭不计入收支，重复账单会自动跳过。',
               style: TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.4),
             ),
             const SizedBox(height: 12),

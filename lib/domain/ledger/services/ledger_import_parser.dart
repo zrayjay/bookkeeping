@@ -273,12 +273,22 @@ class LedgerImportParser {
       );
     }
 
-    final categoryResult = _resolveCategory(cell('category'), type, categories);
+    final categoryResult = _resolveCategory(_blankIfPlaceholder(cell('category')), type, categories);
     if (categoryResult == null) {
       return ImportPreviewRow(
         lineNumber: lineNumber,
         status: ImportRowStatus.error,
         message: '没有可用分类',
+        merchant: cell('merchant'),
+        amountText: amount.formatYuan(),
+        typeLabel: type.label,
+      );
+    }
+    if (categoryResult.error != null) {
+      return ImportPreviewRow(
+        lineNumber: lineNumber,
+        status: ImportRowStatus.error,
+        message: categoryResult.error!,
         merchant: cell('merchant'),
         amountText: amount.formatYuan(),
         typeLabel: type.label,
@@ -320,6 +330,7 @@ class LedgerImportParser {
         note: note,
         fingerprint: fingerprint,
         categoryExplicit: categoryResult.explicit,
+        createCategoryName: categoryResult.createName,
       ),
     );
   }
@@ -778,7 +789,15 @@ class LedgerImportParser {
     if (name.isEmpty) {
       return _CategoryMatch(fallback, explicit: false);
     }
-    return _CategoryMatch(fallback, warning: '分类「$name」不存在，已记为${fallback.name}', explicit: false);
+    if (name.length > 8) {
+      return _CategoryMatch(fallback, error: '分类名称最多 8 个字');
+    }
+    return _CategoryMatch(
+      fallback,
+      warning: '将新增分类「$name」',
+      explicit: true,
+      createName: name,
+    );
   }
 
   String? _seedCategoryId(String raw, TransactionType expected) {
@@ -843,11 +862,19 @@ class LedgerImportParser {
 }
 
 class _CategoryMatch {
-  const _CategoryMatch(this.category, {this.warning, this.explicit = true});
+  const _CategoryMatch(
+    this.category, {
+    this.warning,
+    this.error,
+    this.explicit = true,
+    this.createName,
+  });
 
   final Category category;
   final String? warning;
+  final String? error;
   final bool explicit;
+  final String? createName;
 }
 
 class _ImportTradeAnchor {

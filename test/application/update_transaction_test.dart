@@ -77,4 +77,81 @@ void main() {
     expect(updated.isFailure, isTrue);
     expect(updated.failure.message, '分类和收支类型不一致');
   });
+
+  test('can change an expense into income or transfer', () async {
+    final created = await AddManualEntry(repo, clock).call(
+      AddManualEntryCommand(
+        type: TransactionType.expense,
+        amountYuan: '18.00',
+        accountId: 'cash',
+        categoryId: 'food',
+        merchant: '食堂',
+        note: '',
+        occurredAt: DateTime(2026, 12, 22, 12),
+      ),
+    );
+
+    final asIncome = await UpdateTransaction(repo, clock).call(
+      UpdateTransactionCommand(
+        id: created.requireValue.id,
+        type: TransactionType.income,
+        amountYuan: '18.00',
+        accountId: 'cash',
+        categoryId: 'salary',
+        merchant: '食堂',
+        note: '',
+        occurredAt: DateTime(2026, 12, 22, 12),
+      ),
+    );
+    expect(asIncome.isSuccess, isTrue);
+    expect(asIncome.requireValue.type, TransactionType.income);
+    expect(asIncome.requireValue.categoryId, 'salary');
+    expect(asIncome.requireValue.counterAccountId, isNull);
+
+    final asTransfer = await UpdateTransaction(repo, clock).call(
+      UpdateTransactionCommand(
+        id: created.requireValue.id,
+        type: TransactionType.transfer,
+        amountYuan: '18.00',
+        accountId: 'cash',
+        counterAccountId: 'wechat',
+        categoryId: 'food',
+        merchant: '食堂',
+        note: '',
+        occurredAt: DateTime(2026, 12, 22, 12),
+      ),
+    );
+    expect(asTransfer.isSuccess, isTrue);
+    expect(asTransfer.requireValue.type, TransactionType.transfer);
+    expect(asTransfer.requireValue.counterAccountId, 'wechat');
+  });
+
+  test('rejects an income category on a transfer entry', () async {
+    final created = await AddManualEntry(repo, clock).call(
+      AddManualEntryCommand(
+        type: TransactionType.expense,
+        amountYuan: '18.00',
+        accountId: 'cash',
+        categoryId: 'food',
+        merchant: '食堂',
+        note: '',
+        occurredAt: DateTime(2026, 12, 22, 12),
+      ),
+    );
+    final updated = await UpdateTransaction(repo, clock).call(
+      UpdateTransactionCommand(
+        id: created.requireValue.id,
+        type: TransactionType.transfer,
+        amountYuan: '18.00',
+        accountId: 'cash',
+        counterAccountId: 'wechat',
+        categoryId: 'salary',
+        merchant: '食堂',
+        note: '',
+        occurredAt: DateTime(2026, 12, 22, 12),
+      ),
+    );
+    expect(updated.isFailure, isTrue);
+    expect(updated.failure.message, '分类和收支类型不一致');
+  });
 }

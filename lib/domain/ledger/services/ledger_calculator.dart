@@ -48,6 +48,7 @@ class LedgerCalculator {
       ..sort((a, b) => b.amount.fen.compareTo(a.amount.fen));
 
     return LedgerSummary(
+      month: DateTime(selected.year, selected.month),
       todayExpense: today.expense,
       todayIncome: today.income,
       monthExpense: month.expense,

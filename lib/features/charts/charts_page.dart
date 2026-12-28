@@ -7,6 +7,7 @@ import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/category_visuals.dart';
 import '../../app/widgets/app_widgets.dart';
+import '../../app/widgets/glass_segmented_tabs.dart';
 import '../../core/money/money.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/ledger/entities/category.dart';
@@ -73,9 +74,10 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                 const SizedBox(height: 6),
                 const Text('看清这段时间钱花在哪', style: TextStyle(color: AppTheme.secondary)),
                 const SizedBox(height: 16),
-                _Segmented(
+                GlassSegmentedTabs(
                   labels: const ['支出', '收入'],
                   selectedIndex: _type == TransactionType.expense ? 0 : 1,
+                  height: 42,
                   onSelect: (index) => setState(() {
                     _type = index == 0 ? TransactionType.expense : TransactionType.income;
                     _selectedIndex = null;
@@ -83,9 +85,10 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                   }),
                 ),
                 const SizedBox(height: 10),
-                _Segmented(
+                GlassSegmentedTabs(
                   labels: const ['周', '月', '年'],
                   selectedIndex: _range.index,
+                  height: 42,
                   onSelect: (index) => setState(() {
                     _range = _ChartRange.values[index];
                     _selectedIndex = null;
@@ -480,55 +483,6 @@ class _TrendChart extends StatelessWidget {
     if (points.length == 1) return 0;
     final t = ((local.dx - plot.left) / plot.width).clamp(0.0, 1.0);
     return (t * (points.length - 1)).round();
-  }
-}
-
-class _Segmented extends StatelessWidget {
-  const _Segmented({
-    required this.labels,
-    required this.selectedIndex,
-    required this.onSelect,
-  });
-
-  final List<String> labels;
-  final int selectedIndex;
-  final ValueChanged<int> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Expanded(
-              child: GestureDetector(
-                onTap: () => onSelect(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  height: 38,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: selectedIndex == i ? AppTheme.primary : Colors.transparent,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    labels[i],
-                    style: TextStyle(
-                      color: selectedIndex == i ? Colors.white : AppTheme.secondary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
   }
 }
 

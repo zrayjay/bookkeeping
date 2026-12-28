@@ -6,6 +6,7 @@ import '../../app/theme/app_theme.dart';
 import '../../app/theme/category_icon_catalog.dart';
 import '../../app/theme/category_visuals.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/glass_segmented_tabs.dart';
 import '../../app/widgets/app_toast.dart';
 import '../../core/widgets/error/app_error.dart';
 import '../../core/widgets/loading/button_loading.dart';
@@ -151,32 +152,15 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: AppTheme.chip,
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Row(
-              children: [
-                _TypeTab(
-                  label: '支出',
-                  selected: _type == TransactionType.expense,
-                  onTap: () => setState(() {
-                    _type = TransactionType.expense;
-                    _draftOrder = null;
-                  }),
-                ),
-                _TypeTab(
-                  label: '收入',
-                  selected: _type == TransactionType.income,
-                  onTap: () => setState(() {
-                    _type = TransactionType.income;
-                    _draftOrder = null;
-                  }),
-                ),
-              ],
-            ),
+          child: GlassSegmentedTabs(
+            labels: const ['支出', '收入'],
+            selectedIndex: _type == TransactionType.expense ? 0 : 1,
+            onSelect: (index) => setState(() {
+              _type = index == 0
+                  ? TransactionType.expense
+                  : TransactionType.income;
+              _draftOrder = null;
+            }),
           ),
         ),
         const Divider(height: 1, color: AppTheme.line),
@@ -563,35 +547,3 @@ class _CategoryManageTileState extends State<_CategoryManageTile> {
   }
 }
 
-class _TypeTab extends StatelessWidget {
-  const _TypeTab({required this.label, required this.selected, required this.onTap});
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? AppTheme.primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? Colors.white : AppTheme.secondary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

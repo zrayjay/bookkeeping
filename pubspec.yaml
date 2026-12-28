@@ -84,6 +84,8 @@ flutter:
     - assets/icons/sizes/icon-72.png
     - assets/icons/ai/assistant.png
     - LICENSE
+  shaders:
+    - shaders/liquid_glass_lens.frag
 
   # To add assets to your application, add an assets section, like this:
   # assets:

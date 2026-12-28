@@ -79,7 +79,7 @@ class AddManualEntry {
       updatedAt: now,
     );
     await _repository.saveTransaction(tx);
-    if (command.merchant.trim().isNotEmpty) {
+    if (tx.merchant != '未填写商户') {
       await _repository.rememberCategory(tx.merchant, tx.categoryId);
     }
     await AppLog.info('ledger', '手动记账 ${tx.amount.formatYuan()}');
@@ -154,10 +154,10 @@ class UpdateTransaction {
       categoryId: command.categoryId,
       merchant: merchant,
       note: command.note.trim(),
-      updatedAt: _clock.now(),
+      updatedAt: _editedAt(existing.createdAt, _clock.now()),
     );
     await _repository.saveTransaction(updated);
-    if (command.merchant.trim().isNotEmpty) {
+    if (updated.merchant != '未填写商户') {
       await _repository.rememberCategory(updated.merchant, updated.categoryId);
     }
     await AppLog.info('ledger', '修改账单 ${updated.amount.formatYuan()}');
@@ -201,6 +201,11 @@ class DeleteTransaction {
     await _repository.deleteTransaction(id);
     await AppLog.info('ledger', '删除账单');
   }
+}
+
+DateTime _editedAt(DateTime createdAt, DateTime now) {
+  if (now.isAfter(createdAt)) return now;
+  return createdAt.add(const Duration(microseconds: 1));
 }
 
 class QueryLedger {

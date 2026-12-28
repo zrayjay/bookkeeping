@@ -1,6 +1,7 @@
 import '../../domain/capture/entities/capture_draft.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
+import '../../domain/ledger/entities/import_batch.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../../domain/ledger/repositories/ledger_repository.dart';
@@ -11,6 +12,7 @@ class InMemoryLedgerRepository implements LedgerRepository {
   final Map<String, LedgerTransaction> _transactions = {};
   final Map<String, CaptureDraft> _drafts = {};
   final Map<String, String> _memory = {};
+  final Map<String, ImportBatch> _batches = {};
 
   @override
   Future<void> ensureSeeded() async {
@@ -139,7 +141,82 @@ class InMemoryLedgerRepository implements LedgerRepository {
   @override
   Future<void> saveTransactions(List<LedgerTransaction> transactions) async {
     for (final transaction in transactions) {
-      _transactions[transaction.id] = transaction;
+      await saveTransaction(transaction);
+    }
+  }
+
+  @override
+  Future<void> saveImportBatch(ImportBatch batch) async {
+    _batches[batch.id] = batch;
+  }
+
+  @override
+  Future<ImportBatch?> findImportBatch(String id) async => _batches[id];
+
+  @override
+  Future<List<ImportBatch>> listImportBatches() async {
+    final items = _batches.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return items;
+  }
+
+  @override
+  Future<List<LedgerTransaction>> listTransactionsByImportBatch(String batchId) async {
+    final items = _transactions.values.where((tx) => tx.importBatchId == batchId).toList()
+      ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+    return items;
+  }
+
+  @override
+  Future<void> commitImportedBatch({
+    required ImportBatch batch,
+    required List<LedgerTransaction> transactions,
+    List<Category> createdCategories = const [],
+  }) async {
+    final previousCategories = List.of(_categories);
+    final previousBatches = Map.of(_batches);
+    final previousTransactions = Map.of(_transactions);
+    try {
+      for (final category in createdCategories) {
+        await saveCategory(category);
+      }
+      _batches[batch.id] = batch;
+      await saveTransactions(transactions);
+    } catch (_) {
+      _categories
+        ..clear()
+        ..addAll(previousCategories);
+      _batches
+        ..clear()
+        ..addAll(previousBatches);
+      _transactions
+        ..clear()
+        ..addAll(previousTransactions);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> applyImportUndo({
+    required ImportBatch batch,
+    required List<String> deleteIds,
+    required bool markUndone,
+  }) async {
+    final previousBatches = Map.of(_batches);
+    final previousTransactions = Map.of(_transactions);
+    try {
+      await deleteTransactions(deleteIds);
+      if (markUndone) {
+        await saveImportBatch(batch);
+      }
+    } catch (_) {
+      _batches
+        ..clear()
+        ..addAll(previousBatches);
+      _transactions
+        ..clear()
+        ..addAll(previousTransactions);
+      rethrow;
     }
   }
 
@@ -152,6 +229,13 @@ class InMemoryLedgerRepository implements LedgerRepository {
   @override
   Future<void> deleteTransaction(String id) async {
     _transactions.remove(id);
+  }
+
+  @override
+  Future<void> deleteTransactions(List<String> ids) async {
+    for (final id in ids) {
+      _transactions.remove(id);
+    }
   }
 
   @override
@@ -235,6 +319,7 @@ class InMemoryLedgerRepository implements LedgerRepository {
     required List<LedgerTransaction> transactions,
     required List<CaptureDraft> drafts,
     required Map<String, String> merchantMemory,
+    List<ImportBatch> importBatches = const [],
   }) async {
     _accounts
       ..clear()
@@ -252,5 +337,8 @@ class InMemoryLedgerRepository implements LedgerRepository {
     _memory
       ..clear()
       ..addAll(merchantMemory);
+    _batches
+      ..clear()
+      ..addEntries(importBatches.map((item) => MapEntry(item.id, item)));
   }
 }

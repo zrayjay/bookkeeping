@@ -78,10 +78,12 @@ class ImportCommitResult {
   const ImportCommitResult({
     required this.imported,
     required this.skipped,
+    this.batchId,
   });
 
   final int imported;
   final int skipped;
+  final String? batchId;
 }
 
 class SpreadsheetTable {

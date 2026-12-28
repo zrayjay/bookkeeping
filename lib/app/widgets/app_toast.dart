@@ -13,6 +13,9 @@ void showAppToast(
   BuildContext context,
   String message, {
   AppToastTone tone = AppToastTone.info,
+  String? actionLabel,
+  VoidCallback? onAction,
+  Duration? duration,
 }) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null || message.trim().isEmpty) {
@@ -24,6 +27,9 @@ void showAppToast(
     builder: (context) => _AppToastBanner(
       message: message,
       tone: tone,
+      actionLabel: actionLabel,
+      onAction: onAction,
+      duration: duration,
       onDismissed: () {
         if (_toastEntry == entry) {
           hideAppToast();
@@ -45,11 +51,17 @@ class _AppToastBanner extends StatefulWidget {
     required this.message,
     required this.tone,
     required this.onDismissed,
+    this.actionLabel,
+    this.onAction,
+    this.duration,
   });
 
   final String message;
   final AppToastTone tone;
   final VoidCallback onDismissed;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final Duration? duration;
 
   @override
   State<_AppToastBanner> createState() => _AppToastBannerState();
@@ -77,7 +89,8 @@ class _AppToastBannerState extends State<_AppToastBanner>
     _opacity = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
     _controller.forward();
     _timer = Timer(
-      Duration(milliseconds: widget.tone == AppToastTone.error ? 3200 : 2400),
+      widget.duration ??
+          Duration(milliseconds: widget.tone == AppToastTone.error ? 3200 : 2400),
       _dismiss,
     );
   }
@@ -118,51 +131,57 @@ class _AppToastBannerState extends State<_AppToastBanner>
       top: top,
       left: 16,
       right: 16,
-      child: IgnorePointer(
-        child: SlideTransition(
-          position: _offset,
-          child: FadeTransition(
-            opacity: _opacity,
-            child: Material(
-              color: Colors.transparent,
-              child: Semantics(
-                liveRegion: true,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: colors.line),
-                    boxShadow: AppTheme.cardShadow,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(icon, size: 18, color: accent),
+      child: SlideTransition(
+        position: _offset,
+        child: FadeTransition(
+          opacity: _opacity,
+          child: Material(
+            color: Colors.transparent,
+            child: Semantics(
+              liveRegion: true,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: colors.line),
+                  boxShadow: AppTheme.cardShadow,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            widget.message,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              height: 1.35,
-                              fontWeight: FontWeight.w600,
-                              color: colors.ink,
-                            ),
+                        child: Icon(icon, size: 18, color: accent),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          widget.message,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.35,
+                            fontWeight: FontWeight.w600,
+                            color: colors.ink,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                      if (widget.actionLabel != null && widget.onAction != null)
+                        TextButton(
+                          onPressed: () {
+                            widget.onAction!();
+                            _dismiss();
+                          },
+                          child: Text(widget.actionLabel!),
+                        ),
+                    ],
                   ),
                 ),
               ),

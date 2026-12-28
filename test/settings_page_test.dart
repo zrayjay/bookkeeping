@@ -48,12 +48,15 @@ void main() {
     expect(tester.getTopLeft(find.text('账本')).dy, lessThan(tester.getTopLeft(find.text('待确认')).dy));
     expect(tester.getTopLeft(find.text('待确认')).dy, lessThan(tester.getTopLeft(find.text('分类管理')).dy));
     expect(tester.getTopLeft(find.text('分类管理')).dy, lessThan(tester.getTopLeft(find.text('支付方式')).dy));
-    expect(tester.getTopLeft(find.text('支付方式')).dy, lessThan(tester.getTopLeft(find.text('助手')).dy));
+    expect(tester.getTopLeft(find.text('支付方式')).dy, lessThan(tester.getTopLeft(find.text('导入记录')).dy));
+    expect(tester.getTopLeft(find.text('导入记录')).dy, lessThan(tester.getTopLeft(find.text('账单整理')).dy));
+    await tester.scrollUntilVisible(find.text('助手'), 240);
+    expect(tester.getTopLeft(find.text('账单整理')).dy, lessThan(tester.getTopLeft(find.text('助手')).dy));
 
-    await tester.scrollUntilVisible(find.text('小账'), 240);
-    expect(tester.getTopLeft(find.text('助手')).dy, lessThan(tester.getTopLeft(find.text('小账')).dy));
-    expect(tester.getTopLeft(find.text('小账')).dy, lessThan(tester.getTopLeft(find.text('助手名字')).dy));
-    expect(tester.getTopLeft(find.text('助手名字')).dy, lessThan(tester.getTopLeft(find.text('常见问题')).dy));
+    await tester.scrollUntilVisible(find.text('常见问题'), 240);
+    expect(find.text('小账'), findsNothing);
+    expect(find.text('助手名字'), findsNothing);
+    expect(tester.getTopLeft(find.text('助手')).dy, lessThan(tester.getTopLeft(find.text('常见问题')).dy));
     expect(tester.getTopLeft(find.text('常见问题')).dy, lessThan(tester.getTopLeft(find.text('AI 技能')).dy));
     expect(tester.getTopLeft(find.text('AI 技能')).dy, lessThan(tester.getTopLeft(find.text('模型识别')).dy));
 

@@ -428,7 +428,7 @@ void main() {
     expect(find.text('今天花了多少'), findsNothing);
   });
 
-  testWidgets('assistant name can be customized from mine page', (
+  testWidgets('assistant name can be customized from chat page', (
     tester,
   ) async {
     final repo = InMemoryLedgerRepository();
@@ -462,10 +462,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('我的'));
+    await tester.tap(find.byTooltip('小账'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('助手名字'), 300);
-    await tester.tap(find.text('助手名字'));
+    await tester.tap(find.descendant(of: find.byType(AppBar), matching: find.text('小账')));
     await tester.pumpAndSettle();
     expect(find.text('助手资料'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '账账');
@@ -473,16 +472,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect((await profile.load()).name, '账账');
-    await tester.scrollUntilVisible(find.text('账账'), -300);
     expect(find.text('账账'), findsWidgets);
-    expect(find.text('当前名字：账账。可以改成你喜欢的称呼。'), findsOneWidget);
 
-    await tester.tap(find.text('首页'));
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('账账'), findsOneWidget);
-    await tester.tap(find.byTooltip('账账'));
-    await tester.pumpAndSettle();
-    expect(find.text('账账'), findsWidgets);
   });
 
   testWidgets('latest chat message stays above the frosted composer', (

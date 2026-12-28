@@ -15,6 +15,7 @@ import '../../domain/chat/entities/chat_message.dart';
 import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
+import '../../domain/ledger/entities/import_batch.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../../domain/migration/ledger_backup.dart';
@@ -100,6 +101,9 @@ class LedgerBackupCodec {
         for (final item in backup.drafts) _draftToJson(item),
       ],
       'merchantMemory': backup.merchantMemory,
+      'importBatches': [
+        for (final batch in backup.importBatches) _batchToJson(batch),
+      ],
       if (backup.includesAppData) ...{
         'assistantName': backup.assistantName,
         'chatFaqs': [
@@ -120,6 +124,9 @@ class LedgerBackupCodec {
     final categories = _mapList(json['categories'], '分类').map(_categoryFromJson).toList();
     final transactions = _mapList(json['transactions'], '账单').map(_txFromJson).toList();
     final drafts = _mapList(json['drafts'], '待确认账单').map(_draftFromJson).toList();
+    final importBatches = json['importBatches'] == null
+        ? const <ImportBatch>[]
+        : _mapList(json['importBatches'], '导入记录').map(_batchFromJson).toList();
     if (accounts.isEmpty || categories.isEmpty) {
       throw const AppFailure(FailureCode.migrationFailed, '备份里缺少支付方式或分类');
     }
@@ -235,6 +242,7 @@ class LedgerBackupCodec {
       transactions: transactions,
       drafts: drafts,
       merchantMemory: memory,
+      importBatches: importBatches,
       includesAppData: includesAppData,
       assistantName: includesAppData ? _assistantName(json['assistantName']) : AssistantProfile.defaultName,
       chatFaqs: includesAppData ? _chatFaqs(json['chatFaqs']) : const [],
@@ -418,6 +426,7 @@ class LedgerBackupCodec {
       'fingerprint': tx.fingerprint,
       'createdAt': storeLocalTime(tx.createdAt),
       'updatedAt': storeLocalTime(tx.updatedAt),
+      if (tx.importBatchId != null) 'importBatchId': tx.importBatchId,
     };
   }
 
@@ -436,6 +445,31 @@ class LedgerBackupCodec {
       fingerprint: '${json['fingerprint'] ?? ''}',
       createdAt: _requireTime(json['createdAt'], '备份里有无效账单时间'),
       updatedAt: _requireTime(json['updatedAt'], '备份里有无效账单时间'),
+      importBatchId: json['importBatchId'] == null ? null : '${json['importBatchId']}',
+    );
+  }
+
+  Map<String, Object?> _batchToJson(ImportBatch batch) {
+    return {
+      'id': batch.id,
+      'sourceLabel': batch.sourceLabel,
+      'fileName': batch.fileName,
+      'importedCount': batch.importedCount,
+      'skippedCount': batch.skippedCount,
+      'createdAt': storeLocalTime(batch.createdAt),
+      if (batch.undoneAt != null) 'undoneAt': storeLocalTime(batch.undoneAt!),
+    };
+  }
+
+  ImportBatch _batchFromJson(Map<String, Object?> json) {
+    return ImportBatch(
+      id: '${json['id'] ?? ''}',
+      sourceLabel: '${json['sourceLabel'] ?? ''}',
+      fileName: '${json['fileName'] ?? ''}',
+      importedCount: json['importedCount'] is int ? json['importedCount'] as int : 0,
+      skippedCount: json['skippedCount'] is int ? json['skippedCount'] as int : 0,
+      createdAt: _requireTime(json['createdAt'], '备份里有无效导入时间'),
+      undoneAt: json['undoneAt'] == null ? null : _requireTime(json['undoneAt'], '备份里有无效撤销时间'),
     );
   }
 

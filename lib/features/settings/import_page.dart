@@ -16,6 +16,9 @@ import '../../domain/ledger/import/ledger_import_models.dart';
 import '../../domain/ledger/import/ledger_import_schema.dart';
 import '../../infrastructure/import/import_template_writer.dart';
 import '../../infrastructure/import/spreadsheet_reader.dart';
+import '../ledger/actions/import_undo_action.dart';
+import '../ledger/ledger_manage_page.dart';
+import 'import_success_sheet.dart';
 
 class ImportPage extends ConsumerStatefulWidget {
   const ImportPage({super.key});
@@ -230,13 +233,47 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         return;
       }
       ref.read(ledgerTickProvider.notifier).bump();
+      if (mounted) setState(() => _importing = false);
       final value = result.requireValue;
-      showAppToast(
-        context,
-        '已导入 ${value.imported} 笔，跳过 ${value.skipped} 笔',
-        tone: AppToastTone.success,
+      final navigator = Navigator.of(context);
+      if (value.batchId == null) {
+        showAppToast(
+          context,
+          '已导入 ${value.imported} 笔，跳过 ${value.skipped} 笔',
+          tone: AppToastTone.success,
+        );
+        navigator.pop();
+        return;
+      }
+      final action = await showImportSuccessSheet(
+        context: context,
+        imported: value.imported,
+        skipped: value.skipped,
       );
-      Navigator.of(context).pop();
+      if (!mounted) return;
+      if (action == ImportSuccessAction.undo) {
+        final snapshot = await ref.read(getImportBatchSnapshotProvider).call(value.batchId!);
+        if (!mounted) return;
+        if (snapshot == null) {
+          showAppToast(context, '找不到这次导入', tone: AppToastTone.error);
+        } else {
+          await const ImportUndoCoordinator().undo(
+            context: context,
+            ref: ref,
+            snapshot: snapshot,
+          );
+        }
+      }
+      if (!mounted) return;
+      if (action == ImportSuccessAction.view) {
+        await navigator.pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) => LedgerManagePage(initialImportBatchId: value.batchId),
+          ),
+        );
+      } else {
+        navigator.pop();
+      }
     } catch (error, stack) {
       await AppLog.error('import', '导入失败', error: error, stackTrace: stack);
       if (!mounted) return;

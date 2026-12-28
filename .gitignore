@@ -46,3 +46,6 @@ app.*.map.json
 
 # Local OCR probe screenshots
 /assets/tmp_recognition/
+
+# Local implementation todos
+/todos/

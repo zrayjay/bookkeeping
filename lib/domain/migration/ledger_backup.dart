@@ -5,6 +5,7 @@ import '../chat/entities/chat_faq.dart';
 import '../chat/entities/chat_message.dart';
 import '../ledger/entities/account.dart';
 import '../ledger/entities/category.dart';
+import '../ledger/entities/import_batch.dart';
 import '../ledger/entities/ledger_transaction.dart';
 
 class BackupLimits {
@@ -32,6 +33,7 @@ class LedgerBackup {
     this.disabledSkillIds = const {},
     this.chatHistory = const [],
     this.modelCatalog = const {},
+    this.importBatches = const [],
   });
 
   final DateTime exportedAt;
@@ -50,6 +52,7 @@ class LedgerBackup {
   final Set<String> disabledSkillIds;
   final List<ChatMessage> chatHistory;
   final Map<String, List<String>> modelCatalog;
+  final List<ImportBatch> importBatches;
 }
 
 class BackupPreview {

@@ -36,6 +36,8 @@ class LedgerRow extends StatefulWidget {
     this.onTap,
     this.onLongPress,
     this.onDelete,
+    this.selecting = false,
+    this.selected = false,
   });
 
   final LedgerTransaction transaction;
@@ -44,6 +46,8 @@ class LedgerRow extends StatefulWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onDelete;
+  final bool selecting;
+  final bool selected;
 
   @override
   State<LedgerRow> createState() => _LedgerRowState();
@@ -61,6 +65,10 @@ class _LedgerRowState extends State<LedgerRow> {
   }
 
   void _handleTap() {
+    if (widget.selecting) {
+      widget.onTap?.call();
+      return;
+    }
     if (_open) {
       _close();
       return;
@@ -93,6 +101,15 @@ class _LedgerRowState extends State<LedgerRow> {
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Row(
             children: [
+              if (widget.selecting) ...[
+                Icon(
+                  widget.selected
+                      ? Icons.check_circle_rounded
+                      : Icons.circle_outlined,
+                  color: widget.selected ? AppTheme.primary : AppTheme.muted,
+                ),
+                const SizedBox(width: 10),
+              ],
               Container(
                 width: 42,
                 height: 42,
@@ -145,7 +162,7 @@ class _LedgerRowState extends State<LedgerRow> {
       ),
     );
 
-    if (widget.onDelete == null) return row;
+    if (widget.selecting || widget.onDelete == null) return row;
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(14),

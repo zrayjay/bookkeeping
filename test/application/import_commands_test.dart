@@ -1,7 +1,9 @@
 import 'package:bookkeeping/application/ledger/import_commands.dart';
 import 'package:bookkeeping/core/time/clock.dart';
 import 'package:bookkeeping/domain/ledger/entities/category.dart';
+import 'package:bookkeeping/domain/ledger/entities/import_batch.dart';
 import 'package:bookkeeping/domain/ledger/entities/ledger_enums.dart';
+import 'package:bookkeeping/domain/ledger/entities/ledger_transaction.dart';
 import 'package:bookkeeping/domain/ledger/import/ledger_import_models.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_ledger_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,10 +23,13 @@ void main() {
 
     final committed = await CommitLedgerImport(repo, clock).call(preview.requireValue);
     expect(committed.requireValue.imported, 1);
+    expect(committed.requireValue.batchId, isNotNull);
     final saved = await repo.listTransactions();
     expect(saved, hasLength(1));
     expect(saved.first.source, EntrySource.importFile);
     expect(saved.first.merchant, '面馆');
+    expect(saved.first.importBatchId, committed.requireValue.batchId);
+    expect(await repo.listImportBatches(), hasLength(1));
 
     final again = await PreviewLedgerImport(repo, clock).call(fileName: 'a.csv', table: table);
     expect(again.requireValue.readyCount, 0);
@@ -152,4 +157,32 @@ void main() {
       isFalse,
     );
   });
+
+  test('failed import commit leaves no batch, bills or new categories', () async {
+    final repo = _FailCommitRepository();
+    await repo.ensureSeeded();
+    final clock = FixedClock(DateTime(2026, 12, 24, 10));
+    const table = SpreadsheetTable([
+      ['日期', '类型', '金额', '分类', '支付方式', '商户'],
+      ['2026-12-21', '支出', '88.00', '保险', '微信', '平安保险'],
+    ]);
+
+    final preview = await PreviewLedgerImport(repo, clock).call(fileName: 'a.csv', table: table);
+    final committed = await CommitLedgerImport(repo, clock).call(preview.requireValue);
+    expect(committed.isFailure, isTrue);
+    expect(await repo.listTransactions(), isEmpty);
+    expect(await repo.listImportBatches(), isEmpty);
+    expect((await repo.listCategories()).any((item) => item.name == '保险'), isFalse);
+  });
+}
+
+class _FailCommitRepository extends InMemoryLedgerRepository {
+  @override
+  Future<void> commitImportedBatch({
+    required ImportBatch batch,
+    required List<LedgerTransaction> transactions,
+    List<Category> createdCategories = const [],
+  }) async {
+    throw Exception('disk');
+  }
 }

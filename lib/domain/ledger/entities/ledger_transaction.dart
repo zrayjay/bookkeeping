@@ -16,6 +16,7 @@ class LedgerTransaction {
     required this.createdAt,
     required this.updatedAt,
     this.counterAccountId,
+    this.importBatchId,
   });
 
   final String id;
@@ -31,6 +32,7 @@ class LedgerTransaction {
   final String fingerprint;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? importBatchId;
 
   LedgerTransaction copyWith({
     TransactionType? type,
@@ -57,6 +59,7 @@ class LedgerTransaction {
       fingerprint: fingerprint,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      importBatchId: importBatchId,
     );
   }
 }

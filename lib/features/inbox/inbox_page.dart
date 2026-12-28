@@ -61,10 +61,116 @@ class InboxPage extends ConsumerWidget {
           : ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-              itemCount: items.length,
+              itemCount: items.length + (items.length > 1 ? 1 : 0),
               separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (context, index) => _DraftCard(draft: items[index]),
+              itemBuilder: (context, index) {
+                if (items.length > 1 && index == 0) {
+                  return _InboxBatchBar(drafts: items);
+                }
+                final draft = items[items.length > 1 ? index - 1 : index];
+                return _DraftCard(draft: draft);
+              },
             ),
+    );
+  }
+}
+
+class _InboxBatchBar extends ConsumerStatefulWidget {
+  const _InboxBatchBar({required this.drafts});
+
+  final List<CaptureDraft> drafts;
+
+  @override
+  ConsumerState<_InboxBatchBar> createState() => _InboxBatchBarState();
+}
+
+class _InboxBatchBarState extends ConsumerState<_InboxBatchBar> {
+  bool _busy = false;
+
+  Future<void> _confirmAll() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    var confirmed = 0;
+    var failed = 0;
+    String? lastError;
+    try {
+      for (final draft in widget.drafts) {
+        final result = await ref.read(confirmDraftProvider).call(draft);
+        if (result.isFailure) {
+          failed += 1;
+          lastError = result.failure.message;
+        } else {
+          confirmed += 1;
+        }
+      }
+      ref.read(ledgerTickProvider.notifier).bump();
+      if (!mounted) return;
+      if (failed == 0) {
+        showAppToast(context, '已确认 $confirmed 笔', tone: AppToastTone.success);
+      } else if (confirmed == 0) {
+        showAppToast(context, lastError ?? '确认失败', tone: AppToastTone.error);
+      } else {
+        showAppToast(context, '已确认 $confirmed 笔，$failed 笔未完成', tone: AppToastTone.info);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      showAppToast(context, '$error', tone: AppToastTone.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _discardAll() async {
+    if (_busy) return;
+    final confirmed = await showAppConfirmDialog(
+      context: context,
+      title: '全部丢弃',
+      message: '会丢掉这 ${widget.drafts.length} 条待确认记录，不会写入账本。',
+      confirmLabel: '丢弃',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      for (final draft in widget.drafts) {
+        await ref.read(discardDraftProvider).call(draft.id);
+      }
+      ref.read(ledgerTickProvider.notifier).bump();
+      if (!mounted) return;
+      showAppToast(context, '已丢弃 ${widget.drafts.length} 条', tone: AppToastTone.success);
+    } catch (error) {
+      if (!mounted) return;
+      showAppToast(context, '$error', tone: AppToastTone.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: AppOverlayButton(
+            label: '全部丢弃',
+            compact: true,
+            loading: _busy,
+            backgroundColor: AppOverlayColors.of(context).dangerSoft,
+            foregroundColor: AppOverlayColors.of(context).danger,
+            onPressed: _busy ? null : _discardAll,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: AppOverlayButton(
+            label: '全部确认',
+            compact: true,
+            filled: true,
+            loading: _busy,
+            onPressed: _busy ? null : _confirmAll,
+          ),
+        ),
+      ],
     );
   }
 }

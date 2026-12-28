@@ -290,6 +290,7 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
     final pages = [
       HomePage(
         pendingCount: pendingCount,
+        visible: _index == 0,
         onOpenInbox: () {
           Navigator.of(context).push(
             MaterialPageRoute<void>(builder: (_) => const InboxPage()),

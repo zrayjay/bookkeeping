@@ -80,6 +80,7 @@ class ExportLedgerBackup {
         transactions: await _repository.listTransactions(),
         drafts: await _repository.listDrafts(),
         merchantMemory: await _repository.listMerchantMemory(),
+        importBatches: await _repository.listImportBatches(),
         includesAppData: _includesAppData,
         assistantName: _includesAppData
             ? (await _assistantStore!.load()).name
@@ -160,6 +161,7 @@ class RestoreLedgerBackup {
     final previousTransactions = await _repository.listTransactions();
     final previousDrafts = await _repository.listDrafts();
     final previousMemory = await _repository.listMerchantMemory();
+    final previousBatches = await _repository.listImportBatches();
     final previousBudget = await _budgetStore.loadMonthlyFen();
     final previousSettings = await _settingsStore.load();
     final restoreAppData = backup.includesAppData && _canRestoreAppData;
@@ -176,6 +178,7 @@ class RestoreLedgerBackup {
         transactions: backup.transactions,
         drafts: backup.drafts,
         merchantMemory: backup.merchantMemory,
+        importBatches: backup.importBatches,
       );
       ledgerReplaced = true;
       await _budgetStore.saveMonthlyFen(backup.budgetFen);
@@ -212,6 +215,7 @@ class RestoreLedgerBackup {
           transactions: previousTransactions,
           drafts: previousDrafts,
           merchantMemory: previousMemory,
+          importBatches: previousBatches,
         );
         await _budgetStore.saveMonthlyFen(previousBudget);
         await _settingsStore.save(previousSettings);

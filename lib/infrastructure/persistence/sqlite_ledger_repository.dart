@@ -6,6 +6,7 @@ import '../../domain/capture/entities/capture_draft.dart';
 import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
+import '../../domain/ledger/entities/import_batch.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../../domain/ledger/repositories/ledger_repository.dart';
@@ -264,6 +265,100 @@ class SqliteLedgerRepository implements LedgerRepository {
   }
 
   @override
+  Future<void> saveImportBatch(ImportBatch batch) async {
+    final db = await _database.database;
+    await db.insert(
+      'import_batches',
+      _batchToMap(batch),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<ImportBatch?> findImportBatch(String id) async {
+    final db = await _database.database;
+    final rows = await db.query('import_batches', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return null;
+    return _batchFromMap(rows.first);
+  }
+
+  @override
+  Future<List<ImportBatch>> listImportBatches() async {
+    final db = await _database.database;
+    final rows = await db.query('import_batches', orderBy: 'created_at DESC');
+    return rows.map(_batchFromMap).toList();
+  }
+
+  @override
+  Future<List<LedgerTransaction>> listTransactionsByImportBatch(String batchId) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'transactions',
+      where: 'import_batch_id = ?',
+      whereArgs: [batchId],
+      orderBy: 'occurred_at DESC',
+    );
+    return rows.map(_txFromMap).toList();
+  }
+
+  @override
+  Future<void> commitImportedBatch({
+    required ImportBatch batch,
+    required List<LedgerTransaction> transactions,
+    List<Category> createdCategories = const [],
+  }) async {
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      for (final category in createdCategories) {
+        await txn.insert(
+          'categories',
+          {
+            'id': category.id,
+            'name': category.name,
+            'type': category.type.name,
+            'sort_order': category.sortOrder,
+            'icon_key': category.iconKey,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await txn.insert(
+        'import_batches',
+        _batchToMap(batch),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      for (final transaction in transactions) {
+        await txn.insert(
+          'transactions',
+          _txToMap(transaction),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  @override
+  Future<void> applyImportUndo({
+    required ImportBatch batch,
+    required List<String> deleteIds,
+    required bool markUndone,
+  }) async {
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      for (final id in deleteIds) {
+        await txn.delete('transactions', where: 'id = ?', whereArgs: [id]);
+      }
+      if (markUndone) {
+        await txn.insert(
+          'import_batches',
+          _batchToMap(batch),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  @override
   Future<void> postConfirmedDraft(LedgerTransaction transaction, String draftId) async {
     final db = await _database.database;
     await db.transaction((txn) async {
@@ -280,6 +375,17 @@ class SqliteLedgerRepository implements LedgerRepository {
   Future<void> deleteTransaction(String id) async {
     final db = await _database.database;
     await db.delete('transactions', where: 'id = ?', whereArgs: [id]);
+  }
+
+  @override
+  Future<void> deleteTransactions(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final db = await _database.database;
+    await db.transaction((txn) async {
+      for (final id in ids) {
+        await txn.delete('transactions', where: 'id = ?', whereArgs: [id]);
+      }
+    });
   }
 
   @override
@@ -431,12 +537,14 @@ class SqliteLedgerRepository implements LedgerRepository {
     required List<LedgerTransaction> transactions,
     required List<CaptureDraft> drafts,
     required Map<String, String> merchantMemory,
+    List<ImportBatch> importBatches = const [],
   }) async {
     final db = await _database.database;
     await db.transaction((txn) async {
       await txn.delete('transactions');
       await txn.delete('drafts');
       await txn.delete('merchant_memory');
+      await txn.delete('import_batches');
       await txn.delete('categories');
       await txn.delete('accounts');
       for (final account in accounts) {
@@ -454,6 +562,9 @@ class SqliteLedgerRepository implements LedgerRepository {
           'sort_order': category.sortOrder,
           'icon_key': category.iconKey,
         });
+      }
+      for (final batch in importBatches) {
+        await txn.insert('import_batches', _batchToMap(batch));
       }
       for (final tx in transactions) {
         await txn.insert('transactions', _txToMap(tx));
@@ -501,6 +612,7 @@ class SqliteLedgerRepository implements LedgerRepository {
       'fingerprint': tx.fingerprint,
       'created_at': storeLocalTime(tx.createdAt),
       'updated_at': storeLocalTime(tx.updatedAt),
+      'import_batch_id': tx.importBatchId,
     };
   }
 
@@ -519,6 +631,32 @@ class SqliteLedgerRepository implements LedgerRepository {
       fingerprint: row['fingerprint']! as String,
       createdAt: asLocalTime(DateTime.parse(row['created_at']! as String)),
       updatedAt: asLocalTime(DateTime.parse(row['updated_at']! as String)),
+      importBatchId: row['import_batch_id'] as String?,
+    );
+  }
+
+  Map<String, Object?> _batchToMap(ImportBatch batch) {
+    return {
+      'id': batch.id,
+      'source_label': batch.sourceLabel,
+      'file_name': batch.fileName,
+      'imported_count': batch.importedCount,
+      'skipped_count': batch.skippedCount,
+      'created_at': storeLocalTime(batch.createdAt),
+      'undone_at': batch.undoneAt == null ? null : storeLocalTime(batch.undoneAt!),
+    };
+  }
+
+  ImportBatch _batchFromMap(Map<String, Object?> row) {
+    final undone = row['undone_at'] as String?;
+    return ImportBatch(
+      id: row['id']! as String,
+      sourceLabel: row['source_label']! as String,
+      fileName: row['file_name']! as String,
+      importedCount: row['imported_count']! as int,
+      skippedCount: row['skipped_count']! as int,
+      createdAt: asLocalTime(DateTime.parse(row['created_at']! as String)),
+      undoneAt: undone == null || undone.isEmpty ? null : asLocalTime(DateTime.parse(undone)),
     );
   }
 

@@ -71,7 +71,70 @@ void main() {
 
     await tester.tap(find.text('导入 1 笔'));
     await tester.pumpAndSettle();
+    expect(find.text('已导入 1 笔，跳过 0 笔'), findsOneWidget);
+    expect(find.text('查看本次导入'), findsOneWidget);
+    expect(find.text('撤销本次导入'), findsOneWidget);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
     expect(await repo.listTransactions(), hasLength(1));
+    expect((await repo.listTransactions()).single.importBatchId, isNotNull);
+  });
+
+  testWidgets('import success can open this batch and undo it', (tester) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(_FakePicker()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入模板账单'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('导入 1 笔'), 240);
+    await tester.tap(find.text('导入 1 笔'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('查看本次导入'));
+    await tester.pumpAndSettle();
+    expect(find.text('本次导入'), findsWidgets);
+    expect(find.text('面馆'), findsOneWidget);
+  });
+
+  testWidgets('import success can undo this batch', (tester) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(_FakePicker()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导入模板账单'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('导入 1 笔'), 240);
+    await tester.tap(find.text('导入 1 笔'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('撤销本次导入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(await repo.listTransactions(), isEmpty);
   });
 
   testWidgets('wechat import rejects a template file', (tester) async {

@@ -147,4 +147,38 @@ void main() {
       lessThanOrEqualTo(320),
     );
   });
+
+  testWidgets('multiple drafts can be confirmed together', (tester) async {
+    final repo = await seededRepo();
+    await repo.saveDraft(
+      CaptureDraft(
+        id: 'draft-2',
+        type: TransactionType.expense,
+        amount: const Money.fromFen(1800),
+        occurredAt: DateTime(2026, 12, 25, 14),
+        accountId: 'cash',
+        categoryId: 'food',
+        merchant: '第二笔待确认',
+        note: '',
+        source: EntrySource.screenshot,
+        fingerprint: 'draft-2',
+        rawText: 'raw-2',
+        reason: '模拟核对',
+        status: DraftStatus.pending,
+        createdAt: DateTime(2026, 12, 25, 14),
+      ),
+    );
+    await pumpInbox(tester, repo);
+
+    expect(find.text('全部确认'), findsOneWidget);
+    expect(find.text('全部丢弃'), findsOneWidget);
+    expect(find.text('确认入账'), findsNWidgets(2));
+
+    await tester.tap(find.text('全部确认'));
+    await tester.pumpAndSettle();
+
+    expect(await repo.listPendingDrafts(), isEmpty);
+    expect((await repo.listTransactions()).length, 2);
+    expect(find.text('没有待确认记录'), findsOneWidget);
+  });
 }

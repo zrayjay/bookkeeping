@@ -6,6 +6,7 @@ import '../../core/result/result.dart';
 import '../../core/time/clock.dart';
 import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/category.dart';
+import '../../domain/ledger/entities/import_batch.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../../domain/ledger/import/ledger_import_models.dart';
@@ -106,6 +107,8 @@ class CommitLedgerImport {
     final importedEntries = <({ParsedImportEntry entry, String categoryId})>[];
     final remaining = <String, int>{};
     final createdCategories = <String, Category>{};
+    final newCategories = <Category>[];
+    final batchId = _uuid.v4();
     for (final row in ready) {
       final entry = row.entry!;
       remaining[entry.fingerprint] ??= (await _repository.findByFingerprint(entry.fingerprint)).length;
@@ -114,7 +117,7 @@ class CommitLedgerImport {
         skipped += 1;
         continue;
       }
-      final categoryId = await _ensureCategory(entry, createdCategories);
+      final categoryId = await _ensureCategory(entry, createdCategories, newCategories);
       importedEntries.add((entry: entry, categoryId: categoryId));
       pending.add(
         LedgerTransaction(
@@ -131,24 +134,47 @@ class CommitLedgerImport {
           fingerprint: entry.fingerprint,
           createdAt: now,
           updatedAt: now,
+          importBatchId: batchId,
         ),
       );
       imported += 1;
     }
-    await _repository.saveTransactions(pending);
-    for (final item in importedEntries) {
-      if (item.entry.categoryExplicit && item.entry.merchant != '未填写商户') {
-        await _repository.rememberCategory(item.entry.merchant, item.categoryId);
+    if (pending.isNotEmpty) {
+      await _repository.commitImportedBatch(
+        batch: ImportBatch(
+          id: batchId,
+          sourceLabel: preview.sourceLabel,
+          fileName: preview.fileName,
+          importedCount: imported,
+          skippedCount: skipped,
+          createdAt: now,
+        ),
+        transactions: pending,
+        createdCategories: newCategories,
+      );
+    }
+    try {
+      for (final item in importedEntries) {
+        if (item.entry.categoryExplicit && item.entry.merchant != '未填写商户') {
+          await _repository.rememberCategory(item.entry.merchant, item.categoryId);
+        }
       }
+    } catch (error, stack) {
+      await AppLog.error('import', '导入后记住商户失败', error: error, stackTrace: stack);
     }
 
     await AppLog.info('import', '导入完成 $imported 笔，跳过 $skipped 笔');
-    return Success(ImportCommitResult(imported: imported, skipped: skipped));
+    return Success(ImportCommitResult(
+      imported: imported,
+      skipped: skipped,
+      batchId: pending.isEmpty ? null : batchId,
+    ));
   }
 
   Future<String> _ensureCategory(
     ParsedImportEntry entry,
     Map<String, Category> createdCategories,
+    List<Category> newCategories,
   ) async {
     final createName = entry.createCategoryName?.trim() ?? '';
     if (createName.isEmpty) return entry.categoryId;
@@ -159,7 +185,10 @@ class CommitLedgerImport {
     final cached = createdCategories[cacheKey];
     if (cached != null) return cached.id;
 
-    final categories = await _repository.listCategories();
+    final categories = [
+      ...await _repository.listCategories(),
+      ...newCategories,
+    ];
     for (final category in categories) {
       if (category.type == type && category.name == createName) {
         createdCategories[cacheKey] = category;
@@ -178,7 +207,7 @@ class CommitLedgerImport {
       sortOrder: sortOrder,
       iconKey: resolveCategoryIconKey(createName) ?? defaultIconKeyForCategory(null, income: income),
     );
-    await _repository.saveCategory(created);
+    newCategories.add(created);
     createdCategories[cacheKey] = created;
     await AppLog.info('import', '导入时新增分类 $createName');
     return created.id;

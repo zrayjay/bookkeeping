@@ -24,6 +24,11 @@ import '../../application/chat/skills/ledger_record_skill.dart';
 import '../../application/ledger/account_commands.dart';
 import '../../application/ledger/category_commands.dart';
 import '../../application/ledger/import_commands.dart';
+import '../../application/ledger/delete_transactions.dart';
+import '../../application/ledger/reaccount_transactions.dart';
+import '../../application/ledger/recategorize_transactions.dart';
+import '../../application/ledger/search_transactions.dart';
+import '../../application/ledger/undo_import_batch.dart';
 import '../../application/ledger/ledger_commands.dart';
 import '../../application/migration/migration_commands.dart';
 import '../../application/update/update_commands.dart';
@@ -399,6 +404,52 @@ final updateTransactionProvider = Provider((ref) {
 
 final deleteTransactionProvider = Provider((ref) {
   return DeleteTransaction(ref.watch(ledgerRepositoryProvider));
+});
+
+final searchTransactionsProvider = Provider((ref) {
+  return SearchTransactions(ref.watch(ledgerRepositoryProvider));
+});
+
+final deleteTransactionsProvider = Provider((ref) {
+  return DeleteTransactions(ref.watch(ledgerRepositoryProvider));
+});
+
+final restoreTransactionsProvider = Provider((ref) {
+  return RestoreTransactions(ref.watch(ledgerRepositoryProvider));
+});
+
+final recategorizeTransactionsProvider = Provider((ref) {
+  return RecategorizeTransactions(
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
+});
+
+final reaccountTransactionsProvider = Provider((ref) {
+  return ReaccountTransactions(
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
+});
+
+final listImportBatchSnapshotsProvider = Provider((ref) {
+  return ListImportBatchSnapshots(ref.watch(ledgerRepositoryProvider));
+});
+
+final getImportBatchSnapshotProvider = Provider((ref) {
+  return GetImportBatchSnapshot(ref.watch(ledgerRepositoryProvider));
+});
+
+final undoImportBatchProvider = Provider((ref) {
+  return UndoImportBatch(
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
+});
+
+final importBatchSnapshotsProvider = FutureProvider((ref) async {
+  ref.watch(ledgerTickProvider);
+  return ref.watch(listImportBatchSnapshotsProvider).call();
 });
 
 final saveAccountProvider = Provider((ref) {

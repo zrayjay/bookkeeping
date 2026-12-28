@@ -9,11 +9,16 @@ import '../../app/widgets/app_widgets.dart';
 import '../../core/money/money.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/chat/entities/assistant_profile.dart';
+import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_summary.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../chat/assistant_avatar.dart';
 import '../chat/chat_page.dart';
+import '../ledger/actions/ledger_batch_actions.dart';
+import '../ledger/ledger_manage_page.dart';
+import '../ledger/selection/ledger_selection.dart';
+import '../ledger/widgets/ledger_selection_bar.dart';
 import '../record/record_page.dart';
 
 class HomePage extends ConsumerStatefulWidget {
@@ -21,10 +26,12 @@ class HomePage extends ConsumerStatefulWidget {
     super.key,
     required this.pendingCount,
     required this.onOpenInbox,
+    this.visible = true,
   });
 
   final int pendingCount;
   final VoidCallback onOpenInbox;
+  final bool visible;
 
   @override
   ConsumerState<HomePage> createState() => _HomePageState();
@@ -38,6 +45,8 @@ class _HomePageState extends ConsumerState<HomePage>
   bool _loadMoreFailed = false;
   DateTime? _pagedMonth;
   DateTime? _shownMonth;
+  final _selection = LedgerSelection();
+  final _batchCoordinator = const LedgerBatchCoordinator();
   _HomeMonthSnapshot? _outgoingMonth;
   _HomeMonthSnapshot? _latestSnapshot;
   int _slideSign = 1;
@@ -123,9 +132,11 @@ class _HomePageState extends ConsumerState<HomePage>
       _pagedMonth = month;
       _visibleCount = _pageSize;
       _loadMoreFailed = false;
+      _selection.exit();
     }
     final transactions = ref.watch(transactionsProvider);
     final categories = ref.watch(categoriesProvider);
+    final accounts = ref.watch(accountsProvider);
     final budgetFen = ref.watch(monthlyBudgetProvider).value ?? 0;
     final modelReady =
         ref.watch(modelSettingsProvider).asData?.value.isReady == true;
@@ -159,7 +170,14 @@ class _HomePageState extends ConsumerState<HomePage>
     final initialLoading = (!summary.hasValue && summary.isLoading) ||
         (summaryValue != null && !summaryMatchesShown && !summary.hasError);
 
-    return ColoredBox(
+    return PopScope(
+      canPop: !widget.visible || !_selection.active,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && widget.visible && _selection.active) {
+          setState(_selection.exit);
+        }
+      },
+      child: ColoredBox(
       color: AppTheme.canvas,
       child: Column(
         children: [
@@ -179,9 +197,9 @@ class _HomePageState extends ConsumerState<HomePage>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            '今天也要记一笔',
-                            style: TextStyle(
+                          Text(
+                            _selection.active ? '已选 ${_selection.count} 笔' : '今天也要记一笔',
+                            style: const TextStyle(
                               color: AppTheme.secondary,
                               fontSize: 12,
                             ),
@@ -190,7 +208,7 @@ class _HomePageState extends ConsumerState<HomePage>
                           Align(
                             alignment: Alignment.centerLeft,
                             child: InkWell(
-                              onTap: _monthSlide.isAnimating
+                              onTap: _monthSlide.isAnimating || _selection.active
                                   ? null
                                   : () async {
                                 final picked = await showMonthPickerSheet(
@@ -282,25 +300,77 @@ class _HomePageState extends ConsumerState<HomePage>
                               ),
                             ),
                           ),
+                          if (!_selection.active) ...[
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                _HomeHeaderAction(
+                                  tooltip: '搜索账单',
+                                  icon: Icons.search_rounded,
+                                  label: '搜索',
+                                  onTap: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            LedgerManagePage(initialMonth: month),
+                                      ),
+                                    );
+                                  },
+                                ),
+                                if ((transactions.value ?? const []).any((tx) {
+                                  return tx.occurredAt.year == month.year &&
+                                      tx.occurredAt.month == month.month;
+                                })) ...[
+                                  const SizedBox(width: 8),
+                                  _HomeHeaderAction(
+                                    tooltip: '选择账单',
+                                    icon: Icons.checklist_rounded,
+                                    label: '选择',
+                                    onTap: () => setState(_selection.enter),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),
-                    if (widget.pendingCount > 0)
-                      _HomePendingButton(
-                        count: widget.pendingCount,
-                        onTap: widget.onOpenInbox,
-                      ),
-                    if (modelReady) ...[
-                      if (widget.pendingCount > 0) const SizedBox(width: 8),
-                      _HomeAiButton(
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const ChatPage(),
-                            ),
-                          );
+                    if (_selection.active) ...[
+                      TextButton(
+                        onPressed: () {
+                          final items = (transactions.value ?? const <LedgerTransaction>[])
+                              .where((tx) {
+                            return tx.occurredAt.year == month.year &&
+                                tx.occurredAt.month == month.month;
+                          });
+                          setState(() {
+                            _selection.selectAll(items.map((item) => item.id));
+                          });
                         },
+                        child: const Text('全选'),
                       ),
+                      TextButton(
+                        onPressed: () => setState(_selection.exit),
+                        child: const Text('取消'),
+                      ),
+                    ] else ...[
+                      if (widget.pendingCount > 0)
+                        _HomePendingButton(
+                          count: widget.pendingCount,
+                          onTap: widget.onOpenInbox,
+                        ),
+                      if (modelReady) ...[
+                        if (widget.pendingCount > 0) const SizedBox(width: 8),
+                        _HomeAiButton(
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const ChatPage(),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                     ],
                   ],
                 ),
@@ -326,8 +396,32 @@ class _HomePageState extends ConsumerState<HomePage>
               summaryMatchesShown: summaryMatchesShown,
             ),
           ),
+          if (_selection.active)
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom + 84,
+              ),
+              child: LedgerSelectionBar(
+                selectedCount: _selection.count,
+                busy: false,
+                safeArea: false,
+                onDelete: () =>
+                    _deleteSelected(transactions.value ?? const [], month),
+                onRecategorize: () => _recategorizeSelected(
+                  transactions.value ?? const [],
+                  categories.value ?? const [],
+                  month,
+                ),
+                onReaccount: () => _reaccountSelected(
+                  transactions.value ?? const [],
+                  accounts.value ?? const [],
+                  month,
+                ),
+              ),
+            ),
         ],
       ),
+    ),
     );
   }
 
@@ -391,7 +485,10 @@ class _HomePageState extends ConsumerState<HomePage>
       visibleCount: _visibleCount,
       loadingMore: _loadingMore,
       loadMoreFailed: _loadMoreFailed,
-      pullEnabled: !_monthSlide.isAnimating,
+      pullEnabled: !_monthSlide.isAnimating && !_selection.active,
+      selecting: _selection.active,
+      selectedIds: _selection.ids,
+      onToggle: _toggleSelected,
       onLoadMore: _loadMore,
       onNextMonth: () {
         ref
@@ -444,6 +541,9 @@ class _HomePageState extends ConsumerState<HomePage>
       loadingMore: false,
       loadMoreFailed: false,
       pullEnabled: pullEnabled,
+      selecting: false,
+      selectedIds: const {},
+      onToggle: (_) {},
       onLoadMore: (_) async {},
       onNextMonth: () {},
       onPreviousMonth: () {},
@@ -486,6 +586,64 @@ class _HomePageState extends ConsumerState<HomePage>
       return;
     }
     await _confirmDelete(tx);
+  }
+
+  void _toggleSelected(LedgerTransaction tx) {
+    setState(() => _selection.toggle(tx.id));
+  }
+
+  List<LedgerTransaction> _selectedMonthItems(
+    List<LedgerTransaction> items,
+    DateTime month,
+  ) {
+    return _selection.selectedOf([
+      for (final tx in items)
+        if (tx.occurredAt.year == month.year && tx.occurredAt.month == month.month) tx,
+    ]);
+  }
+
+  Future<void> _deleteSelected(List<LedgerTransaction> items, DateTime month) async {
+    final deleted = await _batchCoordinator.execute(
+      action: const DeleteLedgerBatchAction(),
+      context: context,
+      ref: ref,
+      items: _selectedMonthItems(items, month),
+    );
+    if (deleted && mounted) {
+      setState(_selection.exit);
+    }
+  }
+
+  Future<void> _recategorizeSelected(
+    List<LedgerTransaction> items,
+    List<Category> categories,
+    DateTime month,
+  ) async {
+    final changed = await _batchCoordinator.execute(
+      action: RecategorizeLedgerBatchAction(categories: categories),
+      context: context,
+      ref: ref,
+      items: _selectedMonthItems(items, month),
+    );
+    if (changed && mounted) {
+      setState(_selection.exit);
+    }
+  }
+
+  Future<void> _reaccountSelected(
+    List<LedgerTransaction> items,
+    List<Account> accounts,
+    DateTime month,
+  ) async {
+    final changed = await _batchCoordinator.execute(
+      action: ReaccountLedgerBatchAction(accounts: accounts),
+      context: context,
+      ref: ref,
+      items: _selectedMonthItems(items, month),
+    );
+    if (changed && mounted) {
+      setState(_selection.exit);
+    }
   }
 
   Future<void> _confirmDelete(LedgerTransaction tx) async {
@@ -594,6 +752,9 @@ class _HomeMonthBody extends StatelessWidget {
     required this.loadingMore,
     required this.loadMoreFailed,
     required this.pullEnabled,
+    required this.selecting,
+    required this.selectedIds,
+    required this.onToggle,
     required this.onLoadMore,
     required this.onNextMonth,
     required this.onPreviousMonth,
@@ -620,6 +781,9 @@ class _HomeMonthBody extends StatelessWidget {
   final bool loadingMore;
   final bool loadMoreFailed;
   final bool pullEnabled;
+  final bool selecting;
+  final Set<String> selectedIds;
+  final ValueChanged<LedgerTransaction> onToggle;
   final Future<void> Function(int total) onLoadMore;
   final VoidCallback onNextMonth;
   final VoidCallback onPreviousMonth;
@@ -724,11 +888,14 @@ class _HomeMonthBody extends StatelessWidget {
               categories: categories,
               loadingMore: loadingMore,
               loadMoreFailed: loadMoreFailed,
+              selecting: selecting,
+              selectedIds: selectedIds,
               onLoadMore: () => onLoadMore(monthItems.length),
               onRetryMore: () => onLoadMore(monthItems.length),
               onOpen: onOpen,
               onMore: onMore,
               onDelete: onDelete,
+              onToggle: onToggle,
             ),
     );
   }
@@ -1133,11 +1300,14 @@ class _TransactionList extends StatelessWidget {
     required this.categories,
     required this.loadingMore,
     required this.loadMoreFailed,
+    required this.selecting,
+    required this.selectedIds,
     required this.onLoadMore,
     required this.onRetryMore,
     required this.onOpen,
     required this.onMore,
     required this.onDelete,
+    required this.onToggle,
   });
 
   final List<LedgerTransaction> items;
@@ -1145,11 +1315,14 @@ class _TransactionList extends StatelessWidget {
   final List<Category> categories;
   final bool loadingMore;
   final bool loadMoreFailed;
+  final bool selecting;
+  final Set<String> selectedIds;
   final VoidCallback onLoadMore;
   final VoidCallback onRetryMore;
   final ValueChanged<LedgerTransaction> onOpen;
   final ValueChanged<LedgerTransaction> onMore;
   final ValueChanged<LedgerTransaction> onDelete;
+  final ValueChanged<LedgerTransaction> onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -1245,9 +1418,11 @@ class _TransactionList extends StatelessWidget {
                     transaction: tx,
                     categoryName: categoryNames[tx.categoryId] ?? '未分类',
                     categoryIconKey: categoryIcons[tx.categoryId] ?? '',
-                    onTap: () => onOpen(tx),
-                    onLongPress: () => onMore(tx),
-                    onDelete: () => onDelete(tx),
+                    selecting: selecting,
+                    selected: selectedIds.contains(tx.id),
+                    onTap: () => selecting ? onToggle(tx) : onOpen(tx),
+                    onLongPress: selecting ? null : () => onMore(tx),
+                    onDelete: selecting ? null : () => onDelete(tx),
                   ),
               ],
             ),
@@ -1324,6 +1499,53 @@ class _HomePendingButton extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeHeaderAction extends StatelessWidget {
+  const _HomeHeaderAction({
+    required this.tooltip,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: AppTheme.primary),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.ink,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

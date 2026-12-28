@@ -3,13 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
-import '../../domain/chat/entities/assistant_profile.dart';
-import '../chat/assistant_avatar.dart';
-import '../chat/assistant_profile_page.dart';
 import '../chat/chat_faqs_page.dart';
-import '../chat/chat_page.dart';
 import '../chat/chat_skills_page.dart';
 import '../inbox/inbox_page.dart';
+import '../ledger/import_history_page.dart';
+import '../ledger/ledger_manage_page.dart';
 import 'accounts_page.dart';
 import 'categories_page.dart';
 import 'import_page.dart';
@@ -26,9 +24,6 @@ class SettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(modelSettingsProvider).asData?.value;
     final modelReady = settings?.isReady == true;
-    final assistantName = modelReady
-        ? (ref.watch(assistantProfileProvider).asData?.value.name ?? AssistantProfile.defaultName)
-        : AssistantProfile.defaultName;
     final pendingCount = ref.watch(draftsProvider).asData?.value.length ?? 0;
 
     return ColoredBox(
@@ -82,36 +77,33 @@ class SettingsPage extends ConsumerWidget {
                   );
                 },
               ),
+              _MenuRow(
+                icon: Icons.history_rounded,
+                tint: AppTheme.primary,
+                title: '导入记录',
+                subtitle: '查看每次导入，并撤销还没改过的账单',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const ImportHistoryPage()),
+                  );
+                },
+              ),
+              _MenuRow(
+                icon: Icons.fact_check_outlined,
+                tint: AppTheme.primary,
+                title: '账单整理',
+                subtitle: '搜索、筛选、多选后批量删除或改分类',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const LedgerManagePage()),
+                  );
+                },
+              ),
             ],
           ),
           _Section(
             title: '助手',
             children: [
-              if (modelReady)
-                _MenuRow(
-                  icon: Icons.chat_bubble_outline_rounded,
-                  tint: AppTheme.primary,
-                  title: assistantName,
-                  subtitle: '用当前模型询问账本、收支和分类。',
-                  leading: const AssistantAvatar(size: 42),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const ChatPage()),
-                    );
-                  },
-                ),
-              if (modelReady)
-                _MenuRow(
-                  icon: Icons.badge_outlined,
-                  tint: AppTheme.primary,
-                  title: '助手名字',
-                  subtitle: '当前名字：$assistantName。可以改成你喜欢的称呼。',
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const AssistantProfilePage()),
-                    );
-                  },
-                ),
               if (modelReady)
                 _MenuRow(
                   icon: Icons.help_outline_rounded,
@@ -270,7 +262,6 @@ class _MenuRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.onTap,
-    this.leading,
   });
 
   final IconData icon;
@@ -278,7 +269,6 @@ class _MenuRow extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
-  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -288,16 +278,15 @@ class _MenuRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
         child: Row(
           children: [
-            leading ??
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: tint.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(icon, color: tint, size: 20),
-                ),
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: tint.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(icon, color: tint, size: 20),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

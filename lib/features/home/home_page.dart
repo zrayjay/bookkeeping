@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/theme/app_type.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_widgets.dart';
 import '../../core/money/money.dart';
@@ -204,10 +205,7 @@ class _HomePageState extends ConsumerState<HomePage>
                         children: [
                           Text(
                             _selection.active ? '已选 ${_selection.count} 笔' : '今天也要记一笔',
-                            style: const TextStyle(
-                              color: AppTheme.secondary,
-                              fontSize: 12,
-                            ),
+                            style: AppType.captionStyle(color: AppTheme.secondary),
                           ),
                           const SizedBox(height: 4),
                           Align(
@@ -280,12 +278,7 @@ class _HomePageState extends ConsumerState<HomePage>
                                           key: ValueKey(month),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 22,
-                                            height: 1,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppTheme.ink,
-                                          ),
+                                          style: AppType.pageStyle(),
                                         ),
                                       ),
                                     ),
@@ -934,19 +927,21 @@ class _HomeSummaryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '本月结余',
-            style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 12),
+            style: AppType.captionStyle(color: const Color(0xCCFFFFFF)),
           ),
           const SizedBox(height: 6),
-          Text(
-            balance.formatYuan(withSymbol: false),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 34,
-              fontWeight: FontWeight.w800,
-              height: 1,
-              fontFeatures: [FontFeature.tabularFigures()],
+          SizedBox(
+            width: double.infinity,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                balance.formatYuan(withSymbol: false),
+                maxLines: 1,
+                style: AppType.displayStyle(color: Colors.white),
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -1002,17 +997,17 @@ class _HomeBudgetCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Text(
+              Text(
                 '本月预算',
-                style: TextStyle(fontWeight: FontWeight.w700),
+                style: AppType.titleStyle(weight: FontWeight.w700),
               ),
               const Spacer(),
               Text(
                 '${expense.formatYuan(withSymbol: false)} / ${Money.fromFen(budgetFen).formatYuan(withSymbol: false)}',
-                style: const TextStyle(
+                style: AppType.bodyStyle(
                   color: AppTheme.secondary,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
+                  weight: FontWeight.w600,
+                ).copyWith(fontFeatures: AppType.tabular),
               ),
             ],
           ),
@@ -1414,19 +1409,15 @@ class _TransactionList extends StatelessWidget {
                   children: [
                     Text(
                       dayHeaderLabel(day),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.ink,
-                      ),
+                      style: AppType.bodyStyle(weight: FontWeight.w700),
                     ),
                     const Spacer(),
                     Text(
                       Money.fromFen(expenseFen).formatYuan(withSymbol: false),
-                      style: const TextStyle(
+                      style: AppType.bodyStyle(
                         color: AppTheme.muted,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
+                        weight: FontWeight.w600,
+                      ).copyWith(fontFeatures: AppType.tabular),
                     ),
                   ],
                 ),
@@ -1463,17 +1454,12 @@ class _HeroMetric extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: Color(0xCCFFFFFF)),
+          style: AppType.captionStyle(color: const Color(0xCCFFFFFF)),
         ),
         const SizedBox(height: 4),
         Text(
           value,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
+          style: AppType.metricStyle(color: Colors.white),
         ),
       ],
     );
@@ -1556,11 +1542,7 @@ class _HomeHeaderAction extends StatelessWidget {
                 const SizedBox(width: 4),
                 Text(
                   label,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.ink,
-                  ),
+                  style: AppType.bodyStyle(weight: FontWeight.w600),
                 ),
               ],
             ),
@@ -1628,14 +1610,14 @@ class _HomeNoticeBanner extends StatelessWidget {
                   text,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  style: AppType.bodyStyle(weight: FontWeight.w600),
                 ),
               ),
               Text(
                 action,
-                style: const TextStyle(
+                style: AppType.bodyStyle(
                   color: AppTheme.primary,
-                  fontWeight: FontWeight.w700,
+                  weight: FontWeight.w700,
                 ),
               ),
             ],

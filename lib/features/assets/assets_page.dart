@@ -5,6 +5,7 @@ import '../../app/di/providers.dart';
 import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_overlay_colors.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/theme/app_type.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../core/money/money.dart';
 import '../../core/widgets/loading/app_loading.dart';
@@ -95,10 +96,10 @@ class AssetsPage extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         '资产',
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.ink),
+                        style: AppType.pageStyle(),
                       ),
                     ),
                     TextButton(
@@ -125,9 +126,9 @@ class AssetsPage extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   '按已记账流水估算各支付方式结余',
-                  style: TextStyle(color: AppTheme.muted, fontSize: 12, height: 1.4),
+                  style: AppType.captionStyle(),
                 ),
                 const SizedBox(height: 18),
                 _NetAssetCard(total: total),
@@ -205,9 +206,12 @@ class _NetAssetCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '净资产',
-            style: TextStyle(color: Color(0xB3FFFFFF), fontSize: 12, fontWeight: FontWeight.w600),
+            style: AppType.captionStyle(
+              color: const Color(0xB3FFFFFF),
+              weight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 8),
           SizedBox(
@@ -218,20 +222,16 @@ class _NetAssetCard extends StatelessWidget {
               child: Text(
                 total.formatYuan(withSymbol: false),
                 maxLines: 1,
-                style: TextStyle(
+                style: AppType.displayStyle(
                   color: negative ? _negativeAmount : Colors.white,
-                  fontSize: 32,
-                  fontWeight: FontWeight.w800,
-                  height: 1.05,
-                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             '当前所有支付账户余额合计',
-            style: TextStyle(color: Color(0x99FFFFFF), fontSize: 11, height: 1.4),
+            style: AppType.captionStyle(color: const Color(0x99FFFFFF)),
           ),
         ],
       ),

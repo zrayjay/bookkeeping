@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../app/theme/app_type.dart';
 import '../../../app/widgets/app_widgets.dart';
 import '../../../domain/ledger/entities/category.dart';
 import '../../../domain/ledger/entities/ledger_transaction.dart';
@@ -54,7 +55,7 @@ class LedgerGroupedList extends StatelessWidget {
             children: [
               Text(
                 '${DateFormat('yyyy-MM-dd').format(day)}  ${dayHeaderLabel(day).split('  ').last}',
-                style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.ink),
+                style: AppType.bodyStyle(weight: FontWeight.w700),
               ),
               for (final tx in dayItems)
                 LedgerRow(

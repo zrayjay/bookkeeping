@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/di/providers.dart';
 import '../../app/ledger_csv_share.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/theme/app_type.dart';
 import '../../app/widgets/app_toast.dart';
 import '../chat/chat_faqs_page.dart';
 import '../chat/chat_skills_page.dart';
@@ -54,9 +55,9 @@ class SettingsPage extends ConsumerWidget {
       child: ListView(
         padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 12, 20, MediaQuery.paddingOf(context).bottom + 108),
         children: [
-          const Text(
+          Text(
             '我的',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.ink),
+            style: AppType.pageStyle(),
           ),
           const SizedBox(height: 6),
           Text(

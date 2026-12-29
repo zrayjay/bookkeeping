@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_type.dart';
+
 class AppTheme {
   static const canvas = Color(0xFFF3F6FB);
   static const surface = Color(0xFFFFFFFF);
@@ -53,24 +55,7 @@ class AppTheme {
       scaffoldBackgroundColor: canvas,
       canvasColor: canvas,
       splashFactory: InkRipple.splashFactory,
-      textTheme: const TextTheme(
-        displaySmall: TextStyle(
-          fontSize: 40,
-          height: 1.02,
-          fontWeight: FontWeight.w700,
-          color: ink,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-        headlineMedium: TextStyle(
-          fontSize: 22,
-          fontWeight: FontWeight.w700,
-          color: ink,
-        ),
-        titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ink),
-        bodyLarge: TextStyle(fontSize: 14, height: 1.45, color: ink),
-        bodyMedium: TextStyle(fontSize: 14, height: 1.45, color: ink),
-        bodySmall: TextStyle(fontSize: 11, height: 1.4, color: secondary),
-      ),
+      textTheme: _textTheme(ink: ink, secondary: secondary),
       appBarTheme: const AppBarTheme(
         backgroundColor: canvas,
         foregroundColor: ink,
@@ -79,7 +64,7 @@ class AppTheme {
         centerTitle: false,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
         titleTextStyle: TextStyle(
-          fontSize: 17,
+          fontSize: AppType.nav,
           fontWeight: FontWeight.w700,
           color: ink,
         ),
@@ -177,6 +162,19 @@ class AppTheme {
       scaffoldBackgroundColor: canvas,
       canvasColor: canvas,
       splashFactory: InkRipple.splashFactory,
+      textTheme: _textTheme(ink: ink, secondary: const Color(0xFFB7C0CE)),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: canvas,
+        foregroundColor: ink,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          fontSize: AppType.nav,
+          fontWeight: FontWeight.w700,
+          color: ink,
+        ),
+      ),
       dialogTheme: DialogThemeData(
         backgroundColor: surface,
         elevation: 0,
@@ -189,6 +187,47 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
+      ),
+    );
+  }
+
+  static TextTheme _textTheme({
+    required Color ink,
+    required Color secondary,
+  }) {
+    return TextTheme(
+      displaySmall: TextStyle(
+        fontSize: AppType.input,
+        height: 1.02,
+        fontWeight: FontWeight.w700,
+        color: ink,
+        fontFeatures: AppType.tabular,
+      ),
+      headlineLarge: TextStyle(
+        fontSize: AppType.display,
+        height: 1.05,
+        fontWeight: FontWeight.w700,
+        color: ink,
+        fontFeatures: AppType.tabular,
+      ),
+      headlineMedium: TextStyle(
+        fontSize: AppType.page,
+        fontWeight: FontWeight.w700,
+        color: ink,
+      ),
+      titleMedium: TextStyle(
+        fontSize: AppType.title,
+        fontWeight: FontWeight.w700,
+        color: ink,
+      ),
+      bodyLarge: TextStyle(fontSize: AppType.body, height: 1.45, color: ink),
+      bodyMedium: TextStyle(fontSize: AppType.body, height: 1.45, color: ink),
+      bodySmall: TextStyle(fontSize: AppType.caption, height: 1.4, color: secondary),
+      labelLarge: TextStyle(
+        fontSize: AppType.metric,
+        fontWeight: FontWeight.w700,
+        color: ink,
+        fontFeatures: AppType.tabular,
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/theme/app_type.dart';
 import '../../app/theme/category_visuals.dart';
 import '../../app/widgets/app_widgets.dart';
 import '../../app/widgets/glass_segmented_tabs.dart';
@@ -67,12 +68,12 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   '分析',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.ink),
+                  style: AppType.pageStyle(),
                 ),
                 const SizedBox(height: 6),
-                const Text('看清这段时间钱花在哪', style: TextStyle(color: AppTheme.secondary)),
+                Text('看清这段时间钱花在哪', style: AppType.bodyStyle(color: AppTheme.secondary)),
                 const SizedBox(height: 16),
                 GlassSegmentedTabs(
                   labels: const ['支出', '收入'],
@@ -129,17 +130,12 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                             children: [
                               Text(
                                 _type == TransactionType.expense ? '这段时间支出' : '这段时间收入',
-                                style: const TextStyle(color: AppTheme.secondary, fontSize: 12),
+                                style: AppType.captionStyle(color: AppTheme.secondary),
                               ),
                               const SizedBox(height: 6),
                               Text(
                                 Money.fromFen(total).formatYuan(withSymbol: false),
-                                style: const TextStyle(
-                                  fontSize: 32,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppTheme.ink,
-                                  fontFeatures: [FontFeature.tabularFigures()],
-                                ),
+                                style: AppType.displayStyle(),
                               ),
                               const SizedBox(height: 4),
                               Text(

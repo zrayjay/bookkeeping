@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/theme/app_type.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../core/money/money.dart';
 import '../../core/widgets/loading/app_loading.dart';
@@ -93,12 +94,8 @@ class BillsPage extends ConsumerWidget {
                       const SizedBox(height: 6),
                       Text(
                         yearBalance.formatYuan(withSymbol: false),
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w800,
-                          height: 1,
+                        style: AppType.displayStyle(
                           color: yearBalance.fen < 0 ? AppTheme.clay : AppTheme.ink,
-                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                       const SizedBox(height: 16),

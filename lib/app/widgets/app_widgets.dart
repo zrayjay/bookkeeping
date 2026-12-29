@@ -6,6 +6,7 @@ import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../theme/app_overlay_colors.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_type.dart';
 import '../theme/category_visuals.dart';
 import 'app_overlays.dart';
 
@@ -128,32 +129,22 @@ class _LedgerRowState extends State<LedgerRow> {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.ink,
-                      ),
+                      style: AppType.bodyStyle(weight: FontWeight.w600),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       transfer ? '转账' : widget.categoryName,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.muted,
-                      ),
+                      style: AppType.captionStyle(),
                     ),
                   ],
                 ),
               ),
               Text(
                 '$amountPrefix${widget.transaction.amount.formatYuan(withSymbol: false)}',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
+                style: AppType.amountStyle(
                   color: income || refund
                       ? AppTheme.income
                       : (transfer ? AppTheme.secondary : AppTheme.ink),
-                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ],

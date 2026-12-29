@@ -6,7 +6,9 @@ import 'package:bookkeeping/domain/migration/ledger_backup.dart';
 import 'package:bookkeeping/features/settings/migration_page.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_budget_store.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_ledger_repository.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_category_budget_store.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_model_settings_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_recurring_rule_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +42,8 @@ void main() {
           budgetStoreProvider.overrideWithValue(InMemoryBudgetStore()),
           modelSettingsStoreProvider.overrideWithValue(InMemoryModelSettingsStore()),
           backupFilePickerProvider.overrideWithValue(_FakeBackupPicker(exported.requireValue)),
+          recurringRuleRepositoryProvider.overrideWithValue(InMemoryRecurringRuleRepository()),
+          categoryBudgetStoreProvider.overrideWithValue(InMemoryCategoryBudgetStore()),
         ],
         child: MaterialApp(
           theme: AppTheme.light(),

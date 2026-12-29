@@ -47,6 +47,7 @@ class QuickRecordMenu extends StatelessWidget {
     required this.onRecord,
     required this.onCapture,
     required this.onCamera,
+    this.onLatestScreenshot,
     this.onChat,
   });
 
@@ -54,6 +55,7 @@ class QuickRecordMenu extends StatelessWidget {
   final VoidCallback onRecord;
   final VoidCallback onCapture;
   final VoidCallback onCamera;
+  final VoidCallback? onLatestScreenshot;
   final VoidCallback? onChat;
 
   @override
@@ -73,6 +75,7 @@ class QuickRecordMenu extends StatelessWidget {
                 onRecord: onRecord,
                 onCapture: onCapture,
                 onCamera: onCamera,
+                onLatestScreenshot: onLatestScreenshot,
                 onChat: onChat,
               ),
             ),
@@ -89,12 +92,14 @@ class QuickRecordSheet extends ConsumerWidget {
     required this.onRecord,
     required this.onCapture,
     required this.onCamera,
+    this.onLatestScreenshot,
     this.onChat,
   });
 
   final VoidCallback onRecord;
   final VoidCallback onCapture;
   final VoidCallback onCamera;
+  final VoidCallback? onLatestScreenshot;
   final VoidCallback? onChat;
 
   @override
@@ -169,6 +174,15 @@ class QuickRecordSheet extends ConsumerWidget {
                   subtitle: '拍下账单后识别',
                   onTap: onCamera,
                 ),
+                if (onLatestScreenshot != null) ...[
+                  const SizedBox(height: 10),
+                  _QuickRecordWideAction(
+                    icon: Icons.screenshot_rounded,
+                    title: '识别最新截图',
+                    subtitle: '读取刚刚截下或复制的图片',
+                    onTap: onLatestScreenshot!,
+                  ),
+                ],
                 if (onChat != null) ...[
                   const SizedBox(height: 10),
                   _QuickRecordChatAction(onTap: onChat!, name: assistantName),

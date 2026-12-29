@@ -262,6 +262,48 @@ void main() {
     expect(find.text('文字记账'), findsOneWidget);
   });
 
+  testWidgets('AI skills page lists the newly added skills', (tester) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          modelSettingsStoreProvider.overrideWithValue(
+            InMemoryModelSettingsStore(
+              const ModelSettings(
+                enabled: true,
+                baseUrl: 'https://example.com/v1',
+                apiKey: 'test-key',
+                model: 'demo-model',
+              ),
+            ),
+          ),
+          modelChatClientProvider.overrideWithValue(_FakeChatClient()),
+          chatSkillStoreProvider.overrideWithValue(InMemoryChatSkillStore()),
+          chatHistoryStoreProvider.overrideWithValue(
+            InMemoryChatHistoryStore(),
+          ),
+          chatFaqStoreProvider.overrideWithValue(InMemoryChatFaqStore()),
+          assistantProfileStoreProvider.overrideWithValue(
+            InMemoryAssistantProfileStore(),
+          ),
+          budgetStoreProvider.overrideWithValue(InMemoryBudgetStore()),
+        ],
+        child: const BookkeepingApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('小账'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('AI 技能'));
+    await tester.pumpAndSettle();
+    for (final name in ['周期账', '分类预算', '账单整理', '导入记录', '流水导出', '自动备份']) {
+      await tester.scrollUntilVisible(find.text(name), 240);
+      expect(find.text(name), findsOneWidget);
+    }
+  });
+
   testWidgets('chat history is restored after leaving the page', (
     tester,
   ) async {
@@ -400,7 +442,7 @@ void main() {
     await tester.tap(find.byTooltip('常见问题'));
     await tester.pumpAndSettle();
     expect(find.text('常见问题'), findsOneWidget);
-    await tester.tap(find.byTooltip('新增问题'));
+    await tester.tap(find.text('新增问题'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '今天花了多少');
     await tester.tap(find.text('添加'));
@@ -418,11 +460,13 @@ void main() {
     await tester.tap(find.byTooltip('常见问题'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('今天花了多少'), 200);
-    await tester.tap(find.byTooltip('更多').last);
+    final delete = find.descendant(
+      of: find.ancestor(of: find.text('今天花了多少'), matching: find.byType(Row)),
+      matching: find.byTooltip('删除常见问题'),
+    );
+    await tester.tap(delete);
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
     expect((await faqs.load()).any((item) => item.text == '今天花了多少'), isFalse);
     expect(find.text('今天花了多少'), findsNothing);

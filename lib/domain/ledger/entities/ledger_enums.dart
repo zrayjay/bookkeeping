@@ -1,6 +1,6 @@
 enum TransactionType { expense, income, transfer, refund }
 
-enum EntrySource { manual, screenshot, camera, importFile }
+enum EntrySource { manual, screenshot, camera, importFile, recurring }
 
 enum DraftStatus { pending, confirmed, discarded }
 
@@ -17,6 +17,8 @@ extension EntrySourceLabel on EntrySource {
         return '拍照';
       case EntrySource.importFile:
         return '导入';
+      case EntrySource.recurring:
+        return '周期';
     }
   }
 }

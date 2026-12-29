@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../application/capture/capture_batch.dart';
 import '../../application/chat/chat_commands.dart';
 import '../../domain/chat/entities/chat_message.dart';
+import '../../domain/chat/entities/chat_turn.dart';
 import '../../domain/chat/ports/chat_history_store.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../infrastructure/files/camera_capture_cache.dart';
@@ -22,17 +23,20 @@ class ChatSession {
     ChatImageAttach? images,
     required VoidCallback onLedgerMutated,
     required VoidCallback onSettingsMutated,
+    Future<void> Function(ChatExportResult export)? onExport,
   })  : _historyStore = historyStore,
         _chat = chat,
         _images = images ?? ChatImageAttach(),
         _onLedgerMutated = onLedgerMutated,
-        _onSettingsMutated = onSettingsMutated;
+        _onSettingsMutated = onSettingsMutated,
+        _onExport = onExport;
 
   final ChatHistoryStore _historyStore;
   final ChatWithLedger _chat;
   final ChatImageAttach _images;
   final VoidCallback _onLedgerMutated;
   final VoidCallback _onSettingsMutated;
+  final Future<void> Function(ChatExportResult export)? _onExport;
   final transcriptTick = ChatTick();
   final composerTick = ChatTick();
 
@@ -184,6 +188,7 @@ class ChatSession {
       imageSource: source,
     );
     if (_disposed) return;
+    ChatExportResult? export;
     result.fold(
       (turn) {
         if (turn.mutatedLedger || turn.recorded != null || turn.draft != null) {
@@ -192,6 +197,7 @@ class ChatSession {
         if (turn.mutatedSettings) {
           _onSettingsMutated();
         }
+        export = turn.export;
         messages.add(
           ChatMessage(
             role: ChatRole.assistant,
@@ -217,6 +223,10 @@ class ChatSession {
     sending = false;
     _pingTranscript();
     _pingComposer();
+    final exported = export;
+    if (exported != null) {
+      await _onExport?.call(exported);
+    }
   }
 
   Future<void> confirmPending(int index) async {

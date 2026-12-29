@@ -13,14 +13,20 @@ import '../../application/chat/skills/analysis_skill.dart';
 import '../../application/chat/skills/annual_bill_skill.dart';
 import '../../application/chat/skills/assistant_skill.dart';
 import '../../application/chat/skills/asset_skill.dart';
+import '../../application/chat/skills/auto_backup_skill.dart';
 import '../../application/chat/skills/budget_skill.dart';
 import '../../application/chat/skills/catalog_skill.dart';
+import '../../application/chat/skills/category_budget_skill.dart';
 import '../../application/chat/skills/chat_skill_registry.dart';
+import '../../application/chat/skills/export_skill.dart';
 import '../../application/chat/skills/faq_skill.dart';
 import '../../application/chat/skills/image_record_skill.dart';
+import '../../application/chat/skills/import_history_skill.dart';
 import '../../application/chat/skills/inbox_skill.dart';
+import '../../application/chat/skills/ledger_batch_skill.dart';
 import '../../application/chat/skills/ledger_query_skill.dart';
 import '../../application/chat/skills/ledger_record_skill.dart';
+import '../../application/chat/skills/recurring_skill.dart';
 import '../../application/ledger/account_commands.dart';
 import '../../application/ledger/category_commands.dart';
 import '../../application/ledger/import_commands.dart';
@@ -29,7 +35,11 @@ import '../../application/ledger/reaccount_transactions.dart';
 import '../../application/ledger/recategorize_transactions.dart';
 import '../../application/ledger/search_transactions.dart';
 import '../../application/ledger/undo_import_batch.dart';
+import '../../application/ledger/category_budget_commands.dart';
+import '../../application/ledger/export_ledger_csv.dart';
 import '../../application/ledger/ledger_commands.dart';
+import '../../application/ledger/recurring_commands.dart';
+import '../../application/migration/auto_backup_commands.dart';
 import '../../application/migration/migration_commands.dart';
 import '../../application/update/update_commands.dart';
 import '../../core/logging/app_log.dart';
@@ -42,7 +52,14 @@ import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_summary.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../../domain/ledger/import/import_file_picker.dart';
+import '../../domain/capture/ports/incoming_capture_source.dart';
+import '../../domain/ledger/entities/category_budget.dart';
+import '../../domain/ledger/entities/recurring_rule.dart';
+import '../../domain/ledger/ports/category_budget_store.dart';
 import '../../domain/ledger/repositories/ledger_repository.dart';
+import '../../domain/ledger/repositories/recurring_rule_repository.dart';
+import '../../domain/ledger/services/category_budget_calculator.dart';
+import '../../domain/migration/auto_backup.dart';
 import '../../domain/migration/ledger_backup.dart';
 import '../../domain/capture/entities/model_settings.dart';
 import '../../domain/capture/ports/bill_model_recognizer.dart';
@@ -61,8 +78,13 @@ import '../../domain/update/ports/release_catalog.dart';
 import '../../domain/update/ports/update_installer.dart';
 import '../../domain/capture/policies/model_endpoint_policy.dart';
 import '../../domain/platform/ports/platform_capabilities.dart';
+import '../../infrastructure/capture/device_incoming_capture_source.dart';
 import '../../infrastructure/files/local_capture_file_store.dart';
+import '../../infrastructure/migration/device_local_backup_archive.dart';
+import '../../infrastructure/persistence/sqlite_recurring_rule_repository.dart';
 import '../../infrastructure/platform/device_platform_capabilities.dart';
+import '../../infrastructure/settings/device_auto_backup_store.dart';
+import '../../infrastructure/settings/device_category_budget_store.dart';
 import '../../infrastructure/settings/platform_aware_model_settings_store.dart';
 import '../../infrastructure/import/device_import_file_picker.dart';
 import '../../infrastructure/migration/device_backup_file_picker.dart';
@@ -110,6 +132,26 @@ final databaseProvider = Provider<AppDatabase>((ref) => AppDatabase());
 
 final ledgerRepositoryProvider = Provider<LedgerRepository>((ref) {
   return SqliteLedgerRepository(ref.watch(databaseProvider));
+});
+
+final recurringRuleRepositoryProvider = Provider<RecurringRuleRepository>((ref) {
+  return SqliteRecurringRuleRepository(ref.watch(databaseProvider));
+});
+
+final categoryBudgetStoreProvider = Provider<CategoryBudgetStore>((ref) {
+  return DeviceCategoryBudgetStore();
+});
+
+final autoBackupStoreProvider = Provider<AutoBackupStore>((ref) {
+  return DeviceAutoBackupStore();
+});
+
+final localBackupArchiveProvider = Provider<LocalBackupArchive>((ref) {
+  return DeviceLocalBackupArchive();
+});
+
+final incomingCaptureSourceProvider = Provider<IncomingCaptureSource>((ref) {
+  return DeviceIncomingCaptureSource();
 });
 
 final textRecognizerProvider = Provider<MlKitTextRecognizer>((ref) {
@@ -351,6 +393,38 @@ final chatSkillRegistryProvider = Provider((ref) {
       store: ref.watch(assistantProfileStoreProvider),
       saveName: ref.watch(saveAssistantNameProvider),
     ),
+    RecurringSkill(
+      rules: ref.watch(recurringRuleRepositoryProvider),
+      ledger: repository,
+      saveRule: ref.watch(saveRecurringRuleProvider),
+      listDue: ref.watch(listDueRecurringBillsProvider),
+      postDue: ref.watch(postDueRecurringBillsProvider),
+      clock: clock,
+    ),
+    CategoryBudgetSkill(
+      repository: repository,
+      store: ref.watch(categoryBudgetStoreProvider),
+      clock: clock,
+    ),
+    LedgerBatchSkill(
+      repository: repository,
+      search: ref.watch(searchTransactionsProvider),
+      clock: clock,
+    ),
+    ImportHistorySkill(
+      listBatches: ref.watch(listImportBatchSnapshotsProvider),
+      getBatch: ref.watch(getImportBatchSnapshotProvider),
+    ),
+    ExportSkill(
+      exporter: ref.watch(exportLedgerCsvProvider),
+      clock: clock,
+    ),
+    AutoBackupSkill(
+      store: ref.watch(autoBackupStoreProvider),
+      archive: ref.watch(localBackupArchiveProvider),
+      saveSettings: ref.watch(saveAutoBackupSettingsProvider),
+      runBackup: ref.watch(runAutoBackupProvider),
+    ),
   ]);
 });
 
@@ -375,6 +449,13 @@ final chatWithLedgerProvider = Provider((ref) {
       deleteFaq: ref.watch(deleteChatFaqProvider),
       resetFaqs: ref.watch(resetChatFaqsProvider),
       resetAssistantName: ref.watch(resetAssistantNameProvider),
+      deleteRecurring: ref.watch(deleteRecurringRuleProvider),
+      skipRecurring: ref.watch(skipDueRecurringBillProvider),
+      saveCategoryBudget: ref.watch(saveCategoryBudgetProvider),
+      recategorizeTransactions: ref.watch(recategorizeTransactionsProvider),
+      reaccountTransactions: ref.watch(reaccountTransactionsProvider),
+      deleteTransactions: ref.watch(deleteTransactionsProvider),
+      undoImportBatch: ref.watch(undoImportBatchProvider),
     ),
     clock: ref.watch(clockProvider),
   );
@@ -457,7 +538,10 @@ final saveAccountProvider = Provider((ref) {
 });
 
 final deleteAccountProvider = Provider((ref) {
-  return DeleteAccount(ref.watch(ledgerRepositoryProvider));
+  return DeleteAccount(
+    ref.watch(ledgerRepositoryProvider),
+    recurringRules: ref.watch(recurringRuleRepositoryProvider),
+  );
 });
 
 final reorderAccountsProvider = Provider((ref) {
@@ -469,7 +553,11 @@ final saveCategoryProvider = Provider((ref) {
 });
 
 final deleteCategoryProvider = Provider((ref) {
-  return DeleteCategory(ref.watch(ledgerRepositoryProvider));
+  return DeleteCategory(
+    ref.watch(ledgerRepositoryProvider),
+    recurringRules: ref.watch(recurringRuleRepositoryProvider),
+    categoryBudgets: ref.watch(categoryBudgetStoreProvider),
+  );
 });
 
 final reorderCategoriesProvider = Provider((ref) {
@@ -517,6 +605,8 @@ final exportLedgerBackupProvider = Provider((ref) {
     skillStore: ref.watch(chatSkillStoreProvider),
     historyStore: ref.watch(chatHistoryStoreProvider),
     catalogCache: ref.watch(modelCatalogCacheProvider),
+    recurringRules: ref.watch(recurringRuleRepositoryProvider),
+    categoryBudgets: ref.watch(categoryBudgetStoreProvider),
   );
 });
 
@@ -534,7 +624,128 @@ final restoreLedgerBackupProvider = Provider((ref) {
     skillStore: ref.watch(chatSkillStoreProvider),
     historyStore: ref.watch(chatHistoryStoreProvider),
     catalogCache: ref.watch(modelCatalogCacheProvider),
+    recurringRules: ref.watch(recurringRuleRepositoryProvider),
+    categoryBudgets: ref.watch(categoryBudgetStoreProvider),
   );
+});
+
+final saveRecurringRuleProvider = Provider((ref) {
+  return SaveRecurringRule(
+    ref.watch(recurringRuleRepositoryProvider),
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
+});
+
+final deleteRecurringRuleProvider = Provider((ref) {
+  return DeleteRecurringRule(ref.watch(recurringRuleRepositoryProvider));
+});
+
+final listDueRecurringBillsProvider = Provider((ref) {
+  return ListDueRecurringBills(
+    ref.watch(recurringRuleRepositoryProvider),
+    ref.watch(clockProvider),
+  );
+});
+
+final postDueRecurringBillsProvider = Provider((ref) {
+  return PostDueRecurringBills(
+    ref.watch(recurringRuleRepositoryProvider),
+    ref.watch(ledgerRepositoryProvider),
+    ref.watch(clockProvider),
+  );
+});
+
+final skipDueRecurringBillProvider = Provider((ref) {
+  return SkipDueRecurringBill(
+    ref.watch(recurringRuleRepositoryProvider),
+    ref.watch(clockProvider),
+  );
+});
+
+final saveCategoryBudgetProvider = Provider((ref) {
+  return SaveCategoryBudget(
+    ref.watch(categoryBudgetStoreProvider),
+    ref.watch(ledgerRepositoryProvider),
+  );
+});
+
+final saveAutoBackupSettingsProvider = Provider((ref) {
+  return SaveAutoBackupSettings(ref.watch(autoBackupStoreProvider));
+});
+
+final runAutoBackupProvider = Provider((ref) {
+  return RunAutoBackup(
+    exporter: ref.watch(exportLedgerBackupProvider),
+    store: ref.watch(autoBackupStoreProvider),
+    archive: ref.watch(localBackupArchiveProvider),
+    clock: ref.watch(clockProvider),
+  );
+});
+
+final markManualBackupProvider = Provider((ref) {
+  return MarkManualBackup(
+    ref.watch(autoBackupStoreProvider),
+    ref.watch(clockProvider),
+  );
+});
+
+final exportLedgerCsvProvider = Provider((ref) {
+  return ExportLedgerCsv(ref.watch(ledgerRepositoryProvider));
+});
+
+final recurringRulesProvider = FutureProvider<List<RecurringRule>>((ref) async {
+  ref.watch(ledgerTickProvider);
+  try {
+    return await ref.watch(recurringRuleRepositoryProvider).list();
+  } catch (_) {
+    return const [];
+  }
+});
+
+final dueRecurringBillsProvider = FutureProvider<List<RecurringDueItem>>((ref) async {
+  ref.watch(ledgerTickProvider);
+  try {
+    return await ref.watch(listDueRecurringBillsProvider).call();
+  } catch (_) {
+    return const [];
+  }
+});
+
+final categoryBudgetsProvider = FutureProvider<Map<String, int>>((ref) async {
+  ref.watch(ledgerTickProvider);
+  try {
+    return await ref.watch(categoryBudgetStoreProvider).load();
+  } catch (_) {
+    return const {};
+  }
+});
+
+final categoryBudgetProgressProvider = FutureProvider<List<CategoryBudgetProgress>>((ref) async {
+  ref.watch(ledgerTickProvider);
+  final now = ref.watch(clockProvider).now();
+  final month = DateTime(now.year, now.month);
+  try {
+    final repo = ref.watch(ledgerRepositoryProvider);
+    await repo.ensureSeeded();
+    return const CategoryBudgetCalculator().summarize(
+      categories: await repo.listCategories(),
+      transactions: await repo.listTransactions(),
+      budgets: await ref.watch(categoryBudgetStoreProvider).load(),
+      month: month,
+    );
+  } catch (_) {
+    return const [];
+  }
+});
+
+final autoBackupSettingsProvider = FutureProvider<AutoBackupSettings>((ref) async {
+  ref.watch(ledgerTickProvider);
+  try {
+    return await ref.watch(autoBackupStoreProvider).load();
+  } catch (_) {
+    return const AutoBackupSettings();
+  }
 });
 
 final ledgerTickProvider = NotifierProvider<LedgerTick, int>(LedgerTick.new);

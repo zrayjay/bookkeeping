@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/ledger_csv_share.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/app_toast.dart';
 import '../../domain/chat/entities/assistant_profile.dart';
 import '../../domain/chat/entities/chat_faq.dart';
 import '../../domain/chat/entities/chat_skill.dart';
@@ -46,6 +48,21 @@ class _ChatPageState extends ConsumerState<ChatPage>
       onSettingsMutated: () {
         ref.read(chatFaqTickProvider.notifier).bump();
         ref.read(assistantProfileTickProvider.notifier).bump();
+        ref.read(ledgerTickProvider.notifier).bump();
+      },
+      onExport: (exported) async {
+        if (!mounted) return;
+        try {
+          await shareLedgerCsvFile(
+            context: context,
+            exporter: ref.read(exportLedgerCsvProvider),
+            bytes: exported.bytes,
+            fileName: exported.fileName,
+          );
+        } catch (_) {
+          if (!mounted) return;
+          showAppToast(context, '导出流水失败', tone: AppToastTone.error);
+        }
       },
     )..bindInput(_input);
     _session.transcriptTick.addListener(_onTranscriptChanged);

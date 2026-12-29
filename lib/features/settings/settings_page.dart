@@ -2,14 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/ledger_csv_share.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/app_toast.dart';
 import '../chat/chat_faqs_page.dart';
 import '../chat/chat_skills_page.dart';
-import '../inbox/inbox_page.dart';
 import '../ledger/import_history_page.dart';
 import '../ledger/ledger_manage_page.dart';
+import '../ledger/recurring_page.dart';
 import 'accounts_page.dart';
+import 'auto_backup_page.dart';
 import 'categories_page.dart';
+import 'category_budgets_page.dart';
 import 'import_page.dart';
 import 'license_page.dart';
 import 'logs_page.dart';
@@ -20,11 +24,30 @@ import 'update_page.dart';
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
+  Future<void> _exportCsv(BuildContext context, WidgetRef ref) async {
+    final exporter = ref.read(exportLedgerCsvProvider);
+    final result = await exporter.call();
+    if (!context.mounted) return;
+    if (result.isFailure) {
+      showAppToast(context, result.failure.message, tone: AppToastTone.error);
+      return;
+    }
+    try {
+      await shareLedgerCsvFile(
+        context: context,
+        exporter: exporter,
+        bytes: result.requireValue,
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      showAppToast(context, '导出流水失败', tone: AppToastTone.error);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(modelSettingsProvider).asData?.value;
     final modelReady = settings?.isReady == true;
-    final pendingCount = ref.watch(draftsProvider).asData?.value.length ?? 0;
 
     return ColoredBox(
       color: AppTheme.canvas,
@@ -45,17 +68,6 @@ class SettingsPage extends ConsumerWidget {
             title: '账本',
             children: [
               _MenuRow(
-                icon: Icons.inbox_rounded,
-                tint: AppTheme.expense,
-                title: '待确认',
-                subtitle: pendingCount > 0 ? '有 $pendingCount 条识别结果待处理' : '金额或商户不确定的识别结果',
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const InboxPage()),
-                  );
-                },
-              ),
-              _MenuRow(
                 icon: Icons.category_rounded,
                 tint: AppTheme.primary,
                 title: '分类管理',
@@ -70,7 +82,7 @@ class SettingsPage extends ConsumerWidget {
                 icon: Icons.account_balance_wallet_rounded,
                 tint: AppTheme.primary,
                 title: '支付方式',
-                subtitle: '新增、重命名、排序或删除支付方式',
+                subtitle: '新增、编辑图标、排序或删除支付方式',
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(builder: (_) => const AccountsPage()),
@@ -99,6 +111,28 @@ class SettingsPage extends ConsumerWidget {
                   );
                 },
               ),
+              _MenuRow(
+                icon: Icons.event_repeat_rounded,
+                tint: AppTheme.primary,
+                title: '周期账',
+                subtitle: '房租、会员、工资等到期提醒或自动入账',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const RecurringPage()),
+                  );
+                },
+              ),
+              _MenuRow(
+                icon: Icons.pie_chart_outline_rounded,
+                tint: AppTheme.copper,
+                title: '分类预算',
+                subtitle: '给支出分类设置每月上限',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const CategoryBudgetsPage()),
+                  );
+                },
+              ),
             ],
           ),
           _Section(
@@ -121,7 +155,7 @@ class SettingsPage extends ConsumerWidget {
                   icon: Icons.extension_outlined,
                   tint: AppTheme.primary,
                   title: 'AI 技能',
-                  subtitle: '开关查询、记账、分析、分类、常见问题和助手名字等聊天工具。',
+                  subtitle: '开关聊天可以调用的工具。',
                   onTap: () {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(builder: (_) => const ChatSkillsPage()),
@@ -165,6 +199,24 @@ class SettingsPage extends ConsumerWidget {
                     MaterialPageRoute<void>(builder: (_) => const MigrationPage()),
                   );
                 },
+              ),
+              _MenuRow(
+                icon: Icons.backup_rounded,
+                tint: AppTheme.primary,
+                title: '自动备份',
+                subtitle: '按间隔把账本备份到本机，并提醒你及时备份',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const AutoBackupPage()),
+                  );
+                },
+              ),
+              _MenuRow(
+                icon: Icons.table_view_rounded,
+                tint: AppTheme.primary,
+                title: '导出流水',
+                subtitle: '导出 CSV，方便用表格软件打开',
+                onTap: () => _exportCsv(context, ref),
               ),
             ],
           ),

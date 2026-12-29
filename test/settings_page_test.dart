@@ -44,14 +44,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('账本'), findsOneWidget);
-    expect(find.text('助手'), findsOneWidget);
-    expect(tester.getTopLeft(find.text('账本')).dy, lessThan(tester.getTopLeft(find.text('待确认')).dy));
-    expect(tester.getTopLeft(find.text('待确认')).dy, lessThan(tester.getTopLeft(find.text('分类管理')).dy));
+    expect(find.text('待确认'), findsNothing);
+    expect(tester.getTopLeft(find.text('账本')).dy, lessThan(tester.getTopLeft(find.text('分类管理')).dy));
     expect(tester.getTopLeft(find.text('分类管理')).dy, lessThan(tester.getTopLeft(find.text('支付方式')).dy));
     expect(tester.getTopLeft(find.text('支付方式')).dy, lessThan(tester.getTopLeft(find.text('导入记录')).dy));
     expect(tester.getTopLeft(find.text('导入记录')).dy, lessThan(tester.getTopLeft(find.text('账单整理')).dy));
+    await tester.scrollUntilVisible(find.text('分类预算'), 240);
+    expect(tester.getTopLeft(find.text('账单整理')).dy, lessThan(tester.getTopLeft(find.text('周期账')).dy));
+    expect(tester.getTopLeft(find.text('周期账')).dy, lessThan(tester.getTopLeft(find.text('分类预算')).dy));
     await tester.scrollUntilVisible(find.text('助手'), 240);
-    expect(tester.getTopLeft(find.text('账单整理')).dy, lessThan(tester.getTopLeft(find.text('助手')).dy));
+    expect(find.text('助手'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('常见问题'), 240);
     expect(find.text('小账'), findsNothing);
@@ -67,6 +69,9 @@ void main() {
     await tester.scrollUntilVisible(find.text('数据'), 240);
     expect(tester.getTopLeft(find.text('模型识别')).dy, lessThan(tester.getTopLeft(find.text('数据')).dy));
     expect(tester.getTopLeft(find.text('导入账单')).dy, lessThan(tester.getTopLeft(find.text('数据迁移')).dy));
+    await tester.scrollUntilVisible(find.text('导出流水'), 240);
+    expect(tester.getTopLeft(find.text('数据迁移')).dy, lessThan(tester.getTopLeft(find.text('自动备份')).dy));
+    expect(tester.getTopLeft(find.text('自动备份')).dy, lessThan(tester.getTopLeft(find.text('导出流水')).dy));
 
     await tester.scrollUntilVisible(find.text('使用许可'), 240);
     expect(find.text('应用'), findsOneWidget);

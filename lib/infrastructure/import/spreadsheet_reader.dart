@@ -2,12 +2,12 @@ import 'dart:convert';
 
 import 'package:csv/csv.dart';
 import 'package:excel/excel.dart';
-import 'package:gbk_codec/gbk_codec.dart';
 
 import '../../core/error/app_failure.dart';
 import '../../core/result/result.dart';
 import '../../domain/ledger/import/ledger_import_models.dart';
 import '../../domain/ledger/import/ledger_import_schema.dart';
+import 'gbk_text.dart';
 import 'xlsx_style_repair.dart';
 
 class SpreadsheetReader {
@@ -83,7 +83,11 @@ class SpreadsheetReader {
     try {
       return utf8.decode(data);
     } on FormatException {
-      return gbk.decode(data);
+      try {
+        return GbkText.decode(data);
+      } catch (_) {
+        return GbkText.decode(data);
+      }
     }
   }
 

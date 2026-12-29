@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -15,8 +16,11 @@ import java.io.File
 import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
+    private val pendingSharedImages = mutableListOf<String>()
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        collectSharedImages(intent)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bookkeeping/image")
             .setMethodCallHandler { call, result ->
                 if (call.method == "isCameraAvailable") {
@@ -90,6 +94,93 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bookkeeping/share")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "takeSharedImages" -> {
+                        val items = pendingSharedImages.toList()
+                        pendingSharedImages.clear()
+                        result.success(items)
+                    }
+                    "takePasteboardImage" -> result.success(null)
+                    "latestRecentImage" -> {
+                        val maxAgeMs = (call.argument<Number>("maxAgeMs") ?: 15 * 60 * 1000).toLong()
+                        Thread {
+                            try {
+                                val path = latestRecentImage(maxAgeMs)
+                                runOnUiThread { result.success(path) }
+                            } catch (error: Exception) {
+                                runOnUiThread { result.success(null) }
+                            }
+                        }.start()
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        collectSharedImages(intent)
+    }
+
+    private fun collectSharedImages(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        val uris = mutableListOf<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            if (uri != null) uris.add(uri)
+        } else if (action == Intent.ACTION_SEND_MULTIPLE) {
+            val extras = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+            if (extras != null) uris.addAll(extras)
+        }
+        for (uri in uris) {
+            val path = copyUriToCache(uri) ?: continue
+            pendingSharedImages.add(path)
+        }
+        if (uris.isNotEmpty()) {
+            intent.action = Intent.ACTION_MAIN
+        }
+    }
+
+    private fun copyUriToCache(uri: Uri): String? {
+        return try {
+            val folder = File(cacheDir, "shared-captures")
+            if (!folder.exists()) folder.mkdirs()
+            val target = File(folder, "share-${System.currentTimeMillis()}-${pendingSharedImages.size}.jpg")
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(target).use { output -> input.copyTo(output) }
+            } ?: return null
+            target.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun latestRecentImage(maxAgeMs: Long): String? {
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DATE_ADDED,
+        )
+        val sort = "${MediaStore.Images.Media.DATE_ADDED} DESC"
+        contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            null,
+            null,
+            sort,
+        )?.use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            val id = cursor.getLong(0)
+            val addedSec = cursor.getLong(1)
+            val ageMs = System.currentTimeMillis() - addedSec * 1000
+            if (ageMs > maxAgeMs) return null
+            val uri = Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toString())
+            return copyUriToCache(uri)
+        }
+        return null
     }
 
     private fun convertToJpeg(path: String, target: String, quality: Int) {

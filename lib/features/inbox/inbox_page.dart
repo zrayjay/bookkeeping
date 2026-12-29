@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_overlay_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
@@ -387,6 +388,7 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
             children: [
               for (final account in accounts)
                 ChoiceChip(
+                  avatar: accountIconGlyph(account, size: 18),
                   label: Text(account.name),
                   selected: _accountId == account.id,
                   onSelected: (_) => setState(() => _accountId = account.id),
@@ -403,6 +405,7 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
               children: [
                 for (final account in accounts)
                   ChoiceChip(
+                    avatar: accountIconGlyph(account, size: 18),
                     label: Text(account.name),
                     selected: _counterAccountId == account.id,
                     onSelected: (_) => setState(() => _counterAccountId = account.id),

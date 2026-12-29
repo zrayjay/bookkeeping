@@ -61,6 +61,7 @@ class ChatActionParser {
       type: _type(_readString(json['type'])),
       category: _readString(json['category']).trim(),
       merchant: _readString(json['merchant']).trim(),
+      account: _readString(json['account']).trim(),
       amountYuan: _readString(json['amountYuan'] ?? json['amount']).trim(),
       minYuan: _readString(json['minYuan']).trim(),
       maxYuan: _readString(json['maxYuan']).trim(),

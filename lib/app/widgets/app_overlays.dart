@@ -195,7 +195,7 @@ class AppSheetScaffold extends StatelessWidget {
             if (footer != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(AppOverlay.pageInset, 8, AppOverlay.pageInset, 16),
-                child: footer,
+                child: SizedBox(width: double.infinity, child: footer),
               )
             else
               const SizedBox(height: 12),
@@ -367,6 +367,7 @@ class AppActionSheetItem<T> {
     required this.value,
     required this.label,
     this.icon,
+    this.leading,
     this.destructive = false,
     this.selected = false,
   });
@@ -374,6 +375,7 @@ class AppActionSheetItem<T> {
   final T value;
   final String label;
   final IconData? icon;
+  final Widget? leading;
   final bool destructive;
   final bool selected;
 }
@@ -393,7 +395,10 @@ class _ActionSheetTile<T> extends StatelessWidget {
         height: 52,
         child: Row(
           children: [
-            if (item.icon != null) ...[
+            if (item.leading != null) ...[
+              item.leading!,
+              const SizedBox(width: 12),
+            ] else if (item.icon != null) ...[
               Icon(item.icon, size: 20, color: color),
               const SizedBox(width: 12),
             ],
@@ -445,6 +450,7 @@ class AppOverlayButton extends StatelessWidget {
     final foreground = foregroundColor ?? (filled ? Colors.white : colors.ink);
     final height = compact ? 44.0 : AppOverlay.buttonHeight;
     return SizedBox(
+      width: compact ? null : double.infinity,
       height: height,
       child: FilledButton(
         onPressed: loading ? null : onPressed,

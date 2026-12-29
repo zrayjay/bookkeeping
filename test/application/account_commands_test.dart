@@ -18,6 +18,7 @@ void main() {
     final created = await save.call(name: '信用卡');
     expect(created.isSuccess, isTrue);
     expect(created.requireValue.name, '信用卡');
+    expect(created.requireValue.iconKey, 'credit');
 
     final duplicated = await save.call(name: '信用卡');
     expect(duplicated.isFailure, isTrue);
@@ -28,6 +29,30 @@ void main() {
     final renamed = await SaveAccount(repo).call(id: 'cash', name: '钱包');
     expect(renamed.requireValue.name, '钱包');
     expect(renamed.requireValue.id, 'cash');
+    expect(renamed.requireValue.iconKey, 'cash');
+  });
+
+  test('saves a chosen icon and rejects unknown icons', () async {
+    final created = await SaveAccount(repo).call(name: '饭卡', iconKey: 'campus');
+    expect(created.requireValue.iconKey, 'campus');
+
+    final updated = await SaveAccount(repo).call(
+      id: created.requireValue.id,
+      name: '饭卡',
+      iconKey: 'meal',
+    );
+    expect(updated.requireValue.iconKey, 'meal');
+
+    final invalid = await SaveAccount(repo).call(name: '购物卡', iconKey: 'not-an-icon');
+    expect(invalid.isFailure, isTrue);
+    expect(invalid.failure.message, '请选择支付方式图标');
+  });
+
+  test('reorder keeps each account icon', () async {
+    final result = await ReorderAccounts(repo).call(['cash', 'wechat', 'alipay', 'bank']);
+    expect(result.isSuccess, isTrue);
+    final accounts = await repo.listAccounts();
+    expect(accounts.map((item) => item.iconKey).toList(), ['cash', 'wechat', 'alipay', 'bank']);
   });
 
   test('deletes a used account and reassigns records', () async {

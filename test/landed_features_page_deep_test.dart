@@ -1,0 +1,267 @@
+import 'package:bookkeeping/app/di/providers.dart';
+import 'package:bookkeeping/app/theme/app_theme.dart';
+import 'package:bookkeeping/application/ledger/ledger_commands.dart';
+import 'package:bookkeeping/application/ledger/recurring_commands.dart';
+import 'package:bookkeeping/core/time/clock.dart';
+import 'package:bookkeeping/domain/ledger/entities/ledger_enums.dart';
+import 'package:bookkeeping/domain/ledger/entities/recurring_rule.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_assistant_profile_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_auto_backup_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_budget_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_category_budget_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_chat_faq_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_chat_history_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_chat_skill_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_incoming_capture_source.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_ledger_repository.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_local_backup_archive.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_model_catalog_cache.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_model_settings_store.dart';
+import 'package:bookkeeping/features/ledger/recurring_page.dart';
+import 'package:bookkeeping/features/settings/auto_backup_page.dart';
+import 'package:bookkeeping/features/settings/category_budgets_page.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_recurring_rule_repository.dart';
+import 'package:bookkeeping/main.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late InMemoryLedgerRepository repo;
+  late InMemoryRecurringRuleRepository rules;
+  late InMemoryCategoryBudgetStore budgets;
+  late InMemoryAutoBackupStore autoBackup;
+  late InMemoryIncomingCaptureSource captures;
+  late InMemoryLocalBackupArchive archive;
+  final clock = FixedClock(DateTime(2026, 12, 28, 10));
+
+  setUp(() async {
+    repo = InMemoryLedgerRepository();
+    rules = InMemoryRecurringRuleRepository();
+    budgets = InMemoryCategoryBudgetStore();
+    autoBackup = InMemoryAutoBackupStore();
+    captures = InMemoryIncomingCaptureSource();
+    archive = InMemoryLocalBackupArchive();
+    await repo.ensureSeeded();
+  });
+
+  Future<void> pumpApp(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          clockProvider.overrideWithValue(clock),
+          modelSettingsStoreProvider.overrideWithValue(InMemoryModelSettingsStore()),
+          budgetStoreProvider.overrideWithValue(InMemoryBudgetStore()),
+          chatSkillStoreProvider.overrideWithValue(InMemoryChatSkillStore()),
+          chatHistoryStoreProvider.overrideWithValue(InMemoryChatHistoryStore()),
+          chatFaqStoreProvider.overrideWithValue(InMemoryChatFaqStore()),
+          assistantProfileStoreProvider.overrideWithValue(InMemoryAssistantProfileStore()),
+          recurringRuleRepositoryProvider.overrideWithValue(rules),
+          categoryBudgetStoreProvider.overrideWithValue(budgets),
+          autoBackupStoreProvider.overrideWithValue(autoBackup),
+          localBackupArchiveProvider.overrideWithValue(archive),
+          modelCatalogCacheProvider.overrideWithValue(InMemoryModelCatalogCache()),
+          incomingCaptureSourceProvider.overrideWithValue(captures),
+        ],
+        child: const BookkeepingApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('home banners open recurring and backup pages', (tester) async {
+    await SaveRecurringRule(rules, repo, clock).call(
+      SaveRecurringRuleCommand(
+        type: TransactionType.expense,
+        amountYuan: '25',
+        accountId: 'cash',
+        categoryId: 'housing',
+        merchant: '房租',
+        note: '',
+        frequency: RecurringFrequency.monthly,
+        startAt: DateTime(2026, 12, 28),
+      ),
+    );
+    await pumpApp(tester);
+    await autoBackup.save(
+      (await autoBackup.load()).copyWith(enabled: true, intervalDays: 7),
+    );
+    final container = ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
+    container.read(ledgerTickProvider.notifier).bump();
+    await tester.pumpAndSettle();
+
+    expect(find.text('有 1 笔周期账待入账'), findsOneWidget);
+    expect(find.text('账本该备份了'), findsOneWidget);
+
+    await tester.tap(find.text('去处理'));
+    await tester.pumpAndSettle();
+    expect(find.text('周期账'), findsWidgets);
+    expect(find.text('到期待确认'), findsOneWidget);
+    expect(find.text('房租'), findsWidgets);
+
+    await tester.tap(find.text('入账'));
+    await tester.pumpAndSettle();
+    expect(find.text('到期待确认'), findsNothing);
+    expect(await repo.listTransactions(), hasLength(1));
+  });
+
+  testWidgets('recurring page can skip a due bill and show the empty state', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('周期账'), 240);
+    await tester.tap(find.text('周期账'));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有周期账'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('新增周期账'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '金额'), '18');
+    await tester.enterText(find.widgetWithText(TextField, '商户或名称'), '会员');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('会员'), findsWidgets);
+    expect(find.text('到期待确认'), findsOneWidget);
+
+    await tester.tap(find.text('跳过'));
+    await tester.pumpAndSettle();
+    expect(find.text('到期待确认'), findsNothing);
+    expect(await repo.listTransactions(), isEmpty);
+  });
+
+  testWidgets('category budgets stay on the current month after home switches months', (tester) async {
+    await budgets.save({'food': 10000});
+    await AddManualEntry(repo, clock).call(
+      AddManualEntryCommand(
+        type: TransactionType.expense,
+        amountYuan: '50.00',
+        accountId: 'cash',
+        categoryId: 'food',
+        merchant: '十一月',
+        note: '',
+        occurredAt: DateTime(2026, 11, 20, 12),
+      ),
+    );
+    await AddManualEntry(repo, clock).call(
+      AddManualEntryCommand(
+        type: TransactionType.expense,
+        amountYuan: '10.00',
+        accountId: 'cash',
+        categoryId: 'food',
+        merchant: '十二月',
+        note: '',
+        occurredAt: DateTime(2026, 12, 20, 12),
+      ),
+    );
+    await pumpApp(tester);
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
+    container.read(selectedMonthProvider.notifier).setMonth(DateTime(2026, 11));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('资产'));
+    await tester.pumpAndSettle();
+    expect(find.text('分类预算'), findsOneWidget);
+    expect(find.textContaining('10.00 / 100.00'), findsOneWidget);
+    expect(find.textContaining('50.00 / 100.00'), findsNothing);
+
+    await tester.tap(find.text('管理'));
+    await tester.pumpAndSettle();
+    expect(find.text('餐饮'), findsOneWidget);
+    expect(find.textContaining('10.00 / 100.00'), findsOneWidget);
+  });
+
+  testWidgets('startup consumes shared images but resume does not ingest the pasteboard', (tester) async {
+    captures.pasteboard = '/tmp/paste.jpg';
+    await pumpApp(tester);
+    expect(captures.pasteboard, '/tmp/paste.jpg');
+
+    captures.pasteboard = '/tmp/copied.jpg';
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(captures.pasteboard, '/tmp/copied.jpg');
+  });
+
+  Future<void> pumpPage(WidgetTester tester, Widget page) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          clockProvider.overrideWithValue(clock),
+          modelSettingsStoreProvider.overrideWithValue(InMemoryModelSettingsStore()),
+          budgetStoreProvider.overrideWithValue(InMemoryBudgetStore()),
+          chatSkillStoreProvider.overrideWithValue(InMemoryChatSkillStore()),
+          chatHistoryStoreProvider.overrideWithValue(InMemoryChatHistoryStore()),
+          chatFaqStoreProvider.overrideWithValue(InMemoryChatFaqStore()),
+          assistantProfileStoreProvider.overrideWithValue(InMemoryAssistantProfileStore()),
+          recurringRuleRepositoryProvider.overrideWithValue(rules),
+          categoryBudgetStoreProvider.overrideWithValue(budgets),
+          autoBackupStoreProvider.overrideWithValue(autoBackup),
+          localBackupArchiveProvider.overrideWithValue(archive),
+          modelCatalogCacheProvider.overrideWithValue(InMemoryModelCatalogCache()),
+          incomingCaptureSourceProvider.overrideWithValue(captures),
+        ],
+        child: MaterialApp(
+          key: UniqueKey(),
+          theme: AppTheme.light(),
+          home: page,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('sheet and page primary buttons stretch across the content width', (tester) async {
+    await pumpPage(tester, const CategoryBudgetsPage());
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
+
+    final budgetButton = tester.getRect(find.widgetWithText(FilledButton, '保存'));
+    final budgetField = tester.getRect(find.byType(TextField));
+    expect(budgetButton.width, closeTo(budgetField.width, 1));
+
+    await pumpPage(tester, const RecurringPage());
+    await tester.tap(find.byTooltip('新增周期账'));
+    await tester.pumpAndSettle();
+
+    final recurringButton = tester.getRect(find.widgetWithText(FilledButton, '保存'));
+    final recurringField = tester.getRect(find.widgetWithText(TextField, '金额'));
+    expect(recurringButton.width, closeTo(recurringField.width, 1));
+
+    await pumpPage(tester, const AutoBackupPage());
+    final backupButton = tester.getRect(find.widgetWithText(FilledButton, '立即备份到本机'));
+    final pageWidth = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    expect(backupButton.width, greaterThan(pageWidth * 0.8));
+  });
+
+  testWidgets('auto backup page can enable reminders and list a forced backup', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('自动备份'), 240);
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自动备份'));
+    await tester.pumpAndSettle();
+    expect(find.text('到期自动备份'), findsOneWidget);
+    expect(find.text('还没有本地备份文件。'), findsOneWidget);
+
+    await tester.tap(find.text('立即备份到本机'));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有本地备份文件。'), findsNothing);
+    expect(await archive.list(), hasLength(1));
+    expect((await autoBackup.load()).lastBackupAt, DateTime(2026, 12, 28, 10));
+  });
+}

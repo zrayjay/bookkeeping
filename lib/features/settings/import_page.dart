@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../app/di/providers.dart';
 import '../../app/share_sheet.dart';
+import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_toast.dart';
 import '../../core/logging/app_log.dart';
@@ -65,12 +66,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
             const Text('选择导入来源', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
             const Text(
-              '微信、支付宝请直接选择官方导出的 Excel。自己整理的表格用模板导入。',
+              '微信、支付宝请直接选择官方导出的 Excel 或 CSV。自己整理的表格用模板导入。',
               style: TextStyle(fontSize: 12, color: AppTheme.secondary, height: 1.45),
             ),
             const SizedBox(height: 12),
             _SourceCard(
-              icon: Icons.chat_rounded,
+              mark: accountIconGlyphForKey('wechat', size: 24, color: const Color(0xFF07C160)),
               tint: const Color(0xFF07C160),
               title: '导入微信账单',
               subtitle: '微信 → 我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单',
@@ -79,7 +80,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
             ),
             const SizedBox(height: 10),
             _SourceCard(
-              icon: Icons.account_balance_wallet_rounded,
+              mark: accountIconGlyphForKey('alipay', size: 24, color: const Color(0xFF1677FF)),
               tint: const Color(0xFF1677FF),
               title: '导入支付宝账单',
               subtitle: '支付宝 → 我的 → 账单 → 右上角更多 → 开具交易流水证明',
@@ -215,8 +216,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
 
   String? _sourceMismatch(_ImportSource source, String sourceLabel) {
     return switch (source) {
-      _ImportSource.wechat when sourceLabel != '微信支付账单' => '这不是微信账单。请选择微信支付导出的 Excel。',
-      _ImportSource.alipay when sourceLabel != '支付宝账单' => '这不是支付宝账单。请选择支付宝导出的 Excel。',
+      _ImportSource.wechat when sourceLabel != '微信支付账单' => '这不是微信账单。请选择微信支付导出的 Excel 或 CSV。',
+      _ImportSource.alipay when sourceLabel != '支付宝账单' => '这不是支付宝账单。请选择支付宝导出的 Excel 或 CSV。',
       _ => null,
     };
   }
@@ -286,7 +287,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
 
 class _SourceCard extends StatelessWidget {
   const _SourceCard({
-    required this.icon,
+    this.icon,
+    this.mark,
     required this.tint,
     required this.title,
     required this.subtitle,
@@ -294,7 +296,8 @@ class _SourceCard extends StatelessWidget {
     this.loading = false,
   });
 
-  final IconData icon;
+  final IconData? icon;
+  final Widget? mark;
   final Color tint;
   final String title;
   final String subtitle;
@@ -325,7 +328,7 @@ class _SourceCard extends StatelessWidget {
                         padding: EdgeInsets.all(12),
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : Icon(icon, color: tint),
+                    : Center(child: mark ?? Icon(icon, color: tint)),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -387,7 +390,7 @@ class _GuideCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             const Text(
-              '分类、支付方式可留空。没有的分类会在导入时自动新增。旧表格里的账户列也可以导入。微信、支付宝导出的 Excel 可直接导入。交易关闭不计入收支，重复账单会自动跳过。',
+              '分类、支付方式可留空。没有的分类会在导入时自动新增。旧表格里的账户列也可以导入。微信、支付宝导出的 Excel 或 CSV 可直接导入。交易关闭不计入收支，重复账单会自动跳过。',
               style: TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.4),
             ),
             const SizedBox(height: 12),

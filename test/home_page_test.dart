@@ -123,6 +123,26 @@ void main() {
     expect(await repo.listTransactions(), isEmpty);
   });
 
+  testWidgets('long-pressing a bill does not open a modify or delete sheet', (
+    tester,
+  ) async {
+    final repo = await seededRepo();
+    await pumpHome(tester, repo);
+
+    await tester.longPress(find.text('测试商户'));
+    await tester.pumpAndSettle();
+    expect(find.text('修改'), findsNothing);
+    expect(find.text('删除这笔账？'), findsNothing);
+    if (find.text('保存修改').evaluate().isNotEmpty) {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('测试商户'));
+    await tester.pumpAndSettle();
+    expect(find.text('保存修改'), findsOneWidget);
+  });
+
   testWidgets('pending hint uses icon and stays clear of the assistant button', (
     tester,
   ) async {
@@ -230,6 +250,64 @@ void main() {
     expect(find.text('${previous.year}年${previous.month}月'), findsOneWidget);
     expect(find.text('这个月还没有账'), findsOneWidget);
     expect(find.text('测试商户'), findsNothing);
+  });
+
+  testWidgets('releasing a top pull animates the list back instead of snapping', (
+    tester,
+  ) async {
+    final repo = await seededRepo();
+    await pumpHome(tester, repo);
+    final now = DateTime.now();
+    final previous = DateTime(now.year, now.month - 1);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomePage)),
+    );
+    container.read(selectedMonthProvider.notifier).setMonth(previous);
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(ListView)),
+    );
+    await gesture.moveBy(const Offset(0, 48));
+    await tester.pump();
+    expect(find.text('下拉查看下个月'), findsOneWidget);
+
+    await gesture.up();
+    await tester.pump();
+    expect(find.text('下拉查看下个月'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.text('下拉查看下个月'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.text('下拉查看下个月'), findsNothing);
+    expect(find.text('${previous.year}年${previous.month}月'), findsOneWidget);
+  });
+
+  testWidgets('releasing a bottom pull animates the list back instead of snapping', (
+    tester,
+  ) async {
+    final repo = await seededRepo();
+    await pumpHome(tester, repo);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(ListView)),
+    );
+    await gesture.moveBy(const Offset(0, -48));
+    await tester.pump();
+    expect(find.text('继续下拉查看上个月'), findsOneWidget);
+
+    await gesture.up();
+    await tester.pump();
+    expect(find.text('继续下拉查看上个月'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.text('继续下拉查看上个月'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.text('继续下拉查看上个月'), findsNothing);
+    expect(find.text('测试商户'), findsOneWidget);
   });
 
   testWidgets('returning to the start after a top pull does not change month', (

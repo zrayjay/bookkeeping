@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../core/money/money.dart';
 import '../../core/time/local_time.dart';
 import '../../domain/capture/entities/capture_draft.dart';
+import '../../domain/ledger/account_icon_keys.dart';
 import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
@@ -39,6 +40,26 @@ class SqliteLedgerRepository implements LedgerRepository {
       }
     });
     await _backfillCategoryIcons(db);
+    await _backfillAccountIcons(db);
+  }
+
+  Future<void> _backfillAccountIcons(Database db) async {
+    final rows = await db.query('accounts', columns: ['id', 'name', 'icon_key']);
+    for (final row in rows) {
+      final current = '${row['icon_key'] ?? ''}'.trim();
+      if (isKnownAccountIcon(current)) continue;
+      await db.update(
+        'accounts',
+        {
+          'icon_key': defaultIconKeyForAccount(
+            '${row['id'] ?? ''}',
+            name: '${row['name'] ?? ''}',
+          ),
+        },
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
   }
 
   Future<void> _backfillCategoryIcons(Database db) async {
@@ -63,15 +84,15 @@ class SqliteLedgerRepository implements LedgerRepository {
 
   Future<void> _insertSeedAccounts(Transaction txn) async {
     const seedAccounts = [
-      ['wechat', '微信', 1],
-      ['alipay', '支付宝', 2],
-      ['cash', '现金', 3],
-      ['bank', '银行卡', 4],
+      ['wechat', '微信', 1, 'wechat'],
+      ['alipay', '支付宝', 2, 'alipay'],
+      ['cash', '现金', 3, 'cash'],
+      ['bank', '银行卡', 4, 'bank'],
     ];
     for (final row in seedAccounts) {
       await txn.insert(
         'accounts',
-        {'id': row[0], 'name': row[1], 'sort_order': row[2]},
+        {'id': row[0], 'name': row[1], 'sort_order': row[2], 'icon_key': row[3]},
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
     }
@@ -115,6 +136,7 @@ class SqliteLedgerRepository implements LedgerRepository {
             id: row['id']! as String,
             name: row['name']! as String,
             sortOrder: row['sort_order']! as int,
+            iconKey: '${row['icon_key'] ?? ''}',
           ),
         )
         .toList();
@@ -129,6 +151,7 @@ class SqliteLedgerRepository implements LedgerRepository {
         'id': account.id,
         'name': account.name,
         'sort_order': account.sortOrder,
+        'icon_key': account.iconKey,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -552,6 +575,7 @@ class SqliteLedgerRepository implements LedgerRepository {
           'id': account.id,
           'name': account.name,
           'sort_order': account.sortOrder,
+          'icon_key': account.iconKey,
         });
       }
       for (final category in categories) {

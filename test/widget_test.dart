@@ -48,6 +48,7 @@ void main() {
     expect(find.text('相册多选识别'), findsOneWidget);
     expect(find.text('拍照记账'), findsOneWidget);
     expect(find.text('拍下账单后识别'), findsOneWidget);
+    expect(find.text('识别最新截图'), findsOneWidget);
     expect(find.text('小账'), findsNothing);
     expect(find.text('取消'), findsNothing);
     expect(find.byIcon(Icons.add_circle_rounded), findsOneWidget);
@@ -59,6 +60,7 @@ void main() {
     expect(find.text('记一笔'), findsNothing);
     expect(find.text('截图记账'), findsNothing);
     expect(find.text('拍照记账'), findsNothing);
+    expect(find.text('识别最新截图'), findsNothing);
     expect(find.text('选择月份'), findsNothing);
 
     await tester.tap(find.text('记账'));
@@ -69,6 +71,7 @@ void main() {
     expect(find.text('记一笔'), findsNothing);
     expect(find.text('截图记账'), findsNothing);
     expect(find.text('拍照记账'), findsNothing);
+    expect(find.text('识别最新截图'), findsNothing);
     expect(find.byIcon(Icons.home_rounded), findsOneWidget);
     expect(find.byIcon(Icons.add_circle_outline), findsOneWidget);
     expect(find.byIcon(Icons.calendar_month_rounded), findsOneWidget);

@@ -18,14 +18,20 @@ Future<ImportSuccessAction?> showImportSuccessSheet({
         children: [
           Text('已导入 $imported 笔，跳过 $skipped 笔'),
           const SizedBox(height: 16),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, ImportSuccessAction.view),
-            child: const Text('查看本次导入'),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () => Navigator.pop(context, ImportSuccessAction.view),
+              child: const Text('查看本次导入'),
+            ),
           ),
           const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: () => Navigator.pop(context, ImportSuccessAction.undo),
-            child: const Text('撤销本次导入'),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: () => Navigator.pop(context, ImportSuccessAction.undo),
+              child: const Text('撤销本次导入'),
+            ),
           ),
           const SizedBox(height: 8),
           TextButton(

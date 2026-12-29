@@ -12,12 +12,14 @@ import '../../domain/chat/chat_history_codec.dart';
 import '../../domain/chat/entities/assistant_profile.dart';
 import '../../domain/chat/entities/chat_faq.dart';
 import '../../domain/chat/entities/chat_message.dart';
+import '../../domain/ledger/account_icon_keys.dart';
 import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/import_batch.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
+import '../../domain/ledger/entities/recurring_rule.dart';
 import '../../domain/migration/ledger_backup.dart';
 
 class LedgerBackupCodec {
@@ -82,7 +84,12 @@ class LedgerBackupCodec {
       },
       'accounts': [
         for (final item in backup.accounts)
-          {'id': item.id, 'name': item.name, 'sortOrder': item.sortOrder},
+          {
+            'id': item.id,
+            'name': item.name,
+            'sortOrder': item.sortOrder,
+            'iconKey': _normalizedAccountIconKey(item),
+          },
       ],
       'categories': [
         for (final item in backup.categories)
@@ -104,6 +111,10 @@ class LedgerBackupCodec {
       'importBatches': [
         for (final batch in backup.importBatches) _batchToJson(batch),
       ],
+      'recurringRules': [
+        for (final rule in backup.recurringRules) _ruleToJson(rule),
+      ],
+      'categoryBudgets': backup.categoryBudgets,
       if (backup.includesAppData) ...{
         'assistantName': backup.assistantName,
         'chatFaqs': [
@@ -127,6 +138,10 @@ class LedgerBackupCodec {
     final importBatches = json['importBatches'] == null
         ? const <ImportBatch>[]
         : _mapList(json['importBatches'], '导入记录').map(_batchFromJson).toList();
+    final recurringRules = json['recurringRules'] == null
+        ? const <RecurringRule>[]
+        : _mapList(json['recurringRules'], '周期账').map(_ruleFromJson).toList();
+    final categoryBudgetsRaw = json['categoryBudgets'];
     if (accounts.isEmpty || categories.isEmpty) {
       throw const AppFailure(FailureCode.migrationFailed, '备份里缺少支付方式或分类');
     }
@@ -151,6 +166,42 @@ class LedgerBackupCodec {
       if (!categoryNames.add('${category.type.name}:${category.name.trim()}')) {
         throw const AppFailure(FailureCode.migrationFailed, '备份里有重复的分类名称');
       }
+    }
+    final categoryTypes = {for (final item in categories) item.id: item.type};
+    final categoryBudgets = _categoryBudgets(
+      categoryBudgetsRaw,
+      categoryIds: categoryIds,
+      categoryTypes: categoryTypes,
+    );
+    final recurringIds = <String>{};
+    for (final rule in recurringRules) {
+      if (rule.id.trim().isEmpty ||
+          rule.amountFen <= 0 ||
+          rule.interval < 1 ||
+          rule.interval > 30 ||
+          rule.type == TransactionType.refund) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里有无效周期账');
+      }
+      if (!recurringIds.add(rule.id)) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里有重复周期账');
+      }
+      final categoryType = categoryTypes[rule.categoryId];
+      final expected = rule.type == TransactionType.income
+          ? TransactionType.income
+          : TransactionType.expense;
+      if (categoryType != expected) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里有周期账分类和收支类型不一致');
+      }
+      _validateRefs(
+        accountIds: accountIds,
+        categoryIds: categoryIds,
+        accountId: rule.accountId,
+        counterAccountId: rule.counterAccountId,
+        categoryId: rule.categoryId,
+        type: rule.type,
+        missingMessage: '备份里有周期账引用了不存在的支付方式或分类',
+        transferMessage: '备份里有无效转账周期账',
+      );
     }
     final transactionIds = <String>{};
     for (final tx in transactions) {
@@ -243,6 +294,8 @@ class LedgerBackupCodec {
       drafts: drafts,
       merchantMemory: memory,
       importBatches: importBatches,
+      recurringRules: recurringRules,
+      categoryBudgets: categoryBudgets,
       includesAppData: includesAppData,
       assistantName: includesAppData ? _assistantName(json['assistantName']) : AssistantProfile.defaultName,
       chatFaqs: includesAppData ? _chatFaqs(json['chatFaqs']) : const [],
@@ -373,10 +426,25 @@ class LedgerBackupCodec {
   }
 
   Account _accountFromJson(Map<String, Object?> json) {
-    return Account(
+    final account = Account(
       id: '${json['id'] ?? ''}',
       name: '${json['name'] ?? ''}',
       sortOrder: _asInt(json['sortOrder'], fallback: 0, message: '备份里有无效支付方式'),
+      iconKey: '${json['iconKey'] ?? ''}',
+    );
+    return Account(
+      id: account.id,
+      name: account.name,
+      sortOrder: account.sortOrder,
+      iconKey: _normalizedAccountIconKey(account),
+    );
+  }
+
+  String _normalizedAccountIconKey(Account account) {
+    return resolvedAccountIconKey(
+      iconKey: account.iconKey,
+      accountId: account.id,
+      name: account.name,
     );
   }
 
@@ -459,6 +527,81 @@ class LedgerBackupCodec {
       'createdAt': storeLocalTime(batch.createdAt),
       if (batch.undoneAt != null) 'undoneAt': storeLocalTime(batch.undoneAt!),
     };
+  }
+
+  Map<String, Object?> _ruleToJson(RecurringRule rule) {
+    return {
+      'id': rule.id,
+      'type': rule.type.name,
+      'amountFen': rule.amountFen,
+      'accountId': rule.accountId,
+      'counterAccountId': rule.counterAccountId,
+      'categoryId': rule.categoryId,
+      'merchant': rule.merchant,
+      'note': rule.note,
+      'frequency': rule.frequency.name,
+      'interval': rule.interval,
+      'anchorDay': rule.anchorDay,
+      'anchorMonth': rule.anchorMonth,
+      'weekday': rule.weekday,
+      'nextDueAt': storeLocalTime(rule.nextDueAt),
+      'endAt': rule.endAt == null ? null : storeLocalTime(rule.endAt!),
+      'enabled': rule.enabled,
+      'autoPost': rule.autoPost,
+      'lastPostedAt': rule.lastPostedAt == null ? null : storeLocalTime(rule.lastPostedAt!),
+      'createdAt': storeLocalTime(rule.createdAt),
+      'updatedAt': storeLocalTime(rule.updatedAt),
+    };
+  }
+
+  RecurringRule _ruleFromJson(Map<String, Object?> json) {
+    return RecurringRule(
+      id: '${json['id'] ?? ''}',
+      type: _enumByName(TransactionType.values, json['type'] ?? 'expense', '备份里有无效周期账类型'),
+      amountFen: _requirePositiveFen(json['amountFen'], '备份里有无效周期账'),
+      accountId: '${json['accountId'] ?? ''}',
+      counterAccountId: json['counterAccountId'] == null ? null : '${json['counterAccountId']}',
+      categoryId: '${json['categoryId'] ?? ''}',
+      merchant: '${json['merchant'] ?? ''}',
+      note: '${json['note'] ?? ''}',
+      frequency: _enumByName(RecurringFrequency.values, json['frequency'] ?? 'monthly', '备份里有无效周期'),
+      interval: _asInt(json['interval'], fallback: 1, message: '备份里有无效周期间隔'),
+      anchorDay: _asInt(json['anchorDay'], fallback: 1, message: '备份里有无效周期日期'),
+      anchorMonth: json['anchorMonth'] == null ? null : _asInt(json['anchorMonth'], message: '备份里有无效周期月份'),
+      weekday: json['weekday'] == null ? null : _asInt(json['weekday'], message: '备份里有无效周期星期'),
+      nextDueAt: _requireTime(json['nextDueAt'], '备份里有无效周期到期日'),
+      endAt: json['endAt'] == null ? null : _requireTime(json['endAt'], '备份里有无效周期结束日'),
+      enabled: json['enabled'] != false,
+      autoPost: json['autoPost'] == true,
+      lastPostedAt: json['lastPostedAt'] == null ? null : _requireTime(json['lastPostedAt'], '备份里有无效周期入账时间'),
+      createdAt: _requireTime(json['createdAt'], '备份里有无效周期账时间'),
+      updatedAt: _requireTime(json['updatedAt'], '备份里有无效周期账时间'),
+    );
+  }
+
+  Map<String, int> _categoryBudgets(
+    Object? raw, {
+    required Set<String> categoryIds,
+    required Map<String, TransactionType> categoryTypes,
+  }) {
+    if (raw == null) return {};
+    if (raw is! Map) {
+      throw const AppFailure(FailureCode.migrationFailed, '备份里有无效分类预算');
+    }
+    final budgets = <String, int>{};
+    raw.forEach((key, value) {
+      final id = '$key'.trim();
+      final fen = value is int ? value : int.tryParse('$value');
+      if (id.isEmpty ||
+          fen == null ||
+          fen < 0 ||
+          !categoryIds.contains(id) ||
+          categoryTypes[id] != TransactionType.expense) {
+        throw const AppFailure(FailureCode.migrationFailed, '备份里有无效分类预算');
+      }
+      if (fen > 0) budgets[id] = fen;
+    });
+    return budgets;
   }
 
   ImportBatch _batchFromJson(Map<String, Object?> json) {

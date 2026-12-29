@@ -429,6 +429,23 @@ void main() {
     expect((await target.listDrafts()).single.id, 'draft-keep');
   });
 
+  test('old backups without account icons restore with defaults', () async {
+    final json = await seededExport(withTx: false);
+    for (final item in json['accounts'] as List) {
+      (item as Map).remove('iconKey');
+    }
+    (json['accounts'] as List).add({
+      'id': 'credit',
+      'name': '信用卡',
+      'sortOrder': 5,
+    });
+    final decoded = codec.decode(resign(json));
+    expect(decoded.isSuccess, isTrue);
+    final accounts = decoded.requireValue.accounts;
+    expect(accounts.firstWhere((item) => item.id == 'wechat').iconKey, 'wechat');
+    expect(accounts.firstWhere((item) => item.id == 'credit').iconKey, 'credit');
+  });
+
   test('failed restore rolls back ledger budget and settings', () async {
     final source = InMemoryLedgerRepository();
     await source.ensureSeeded();

@@ -71,6 +71,39 @@ void main() {
     expect(preview.requireValue.readyCount, 2);
   });
 
+  test('creates missing WeChat categories on import commit', () async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    final clock = FixedClock(DateTime(2026, 12, 24, 10));
+    const table = SpreadsheetTable([
+      ['交易时间', '交易类型', '交易对方', '商品', '收/支', '金额(元)', '支付方式', '当前状态'],
+      ['2026-12-21 12:30:00', '商户消费', '瑞幸咖啡', '美式', '支出', '18.00', '零钱', '支付成功'],
+      ['2026-12-21 13:00:00', '商户消费', '街角小店', '收款', '支出', '9.00', '零钱', '支付成功'],
+      ['2026-12-21 14:00:00', '微信红包', '张三', '/', '收入', '6.66', '零钱', '已存入零钱'],
+    ]);
+
+    final preview = await PreviewLedgerImport(repo, clock).call(fileName: 'wechat.csv', table: table);
+    expect(preview.requireValue.readyCount, 3);
+    expect(preview.requireValue.rows[0].entry!.categoryId, 'food');
+    expect(preview.requireValue.rows[1].message, '将新增分类「商户消费」');
+    expect(preview.requireValue.rows[2].message, '将新增分类「微信红包」');
+    expect((await repo.listCategories()).any((item) => item.name == '商户消费'), isFalse);
+
+    final committed = await CommitLedgerImport(repo, clock).call(preview.requireValue);
+    expect(committed.requireValue.imported, 3);
+
+    final categories = await repo.listCategories();
+    final merchantSpend = categories.where((item) => item.name == '商户消费' && item.type == TransactionType.expense);
+    final redPacket = categories.where((item) => item.name == '微信红包' && item.type == TransactionType.income);
+    expect(merchantSpend, hasLength(1));
+    expect(redPacket, hasLength(1));
+
+    final saved = await repo.listTransactions();
+    expect(saved.where((item) => item.merchant == '瑞幸咖啡').single.categoryId, 'food');
+    expect(saved.where((item) => item.merchant == '街角小店').single.categoryId, merchantSpend.single.id);
+    expect(saved.where((item) => item.merchant == '张三').single.categoryId, redPacket.single.id);
+  });
+
   test('creates missing import categories and reuses existing ones', () async {
     final repo = InMemoryLedgerRepository();
     await repo.ensureSeeded();

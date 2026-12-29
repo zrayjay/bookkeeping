@@ -138,6 +138,8 @@ class _MigrationPageState extends ConsumerState<MigrationPage> {
         exporter: exporter,
         bytes: result.requireValue,
       );
+      await ref.read(markManualBackupProvider).call();
+      ref.read(ledgerTickProvider.notifier).bump();
     } catch (error, stack) {
       await AppLog.error('migration', '分享备份失败', error: error, stackTrace: stack);
       if (!mounted) return;

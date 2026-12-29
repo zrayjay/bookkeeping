@@ -2,15 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_overlay_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../core/money/money.dart';
 import '../../core/widgets/loading/app_loading.dart';
+import '../../domain/ledger/entities/category_budget.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/services/asset_calculator.dart';
 import '../bills/bills_page.dart';
 import '../settings/accounts_page.dart';
+import '../settings/category_budgets_page.dart';
 
 class AssetsPage extends ConsumerWidget {
   const AssetsPage({super.key, this.onOpenMonth});
@@ -22,6 +25,8 @@ class AssetsPage extends ConsumerWidget {
     final accounts = ref.watch(accountsProvider);
     final transactions = ref.watch(transactionsProvider);
     final budgetFen = ref.watch(monthlyBudgetProvider).value ?? 0;
+    final categoryBudgets =
+        ref.watch(categoryBudgetProgressProvider).asData?.value ?? const <CategoryBudgetProgress>[];
 
     if (accounts.hasError && !accounts.hasValue) {
       return AppError(
@@ -41,7 +46,7 @@ class AssetsPage extends ConsumerWidget {
 
     final accountItems = accounts.requireValue;
         final txItems = transactions.requireValue;
-        final now = DateTime.now();
+        final now = ref.watch(clockProvider).now();
         final monthStart = DateTime(now.year, now.month);
         final nextMonth = DateTime(now.year, now.month + 1);
         var expenseFen = 0;
@@ -67,11 +72,13 @@ class AssetsPage extends ConsumerWidget {
               ref.invalidate(transactionsProvider);
               ref.invalidate(summaryProvider);
               ref.invalidate(monthlyBudgetProvider);
+              ref.invalidate(categoryBudgetProgressProvider);
               try {
                 await Future.wait([
                   ref.read(accountsProvider.future),
                   ref.read(transactionsProvider.future),
                   ref.read(monthlyBudgetProvider.future),
+                  ref.read(categoryBudgetProgressProvider.future),
                 ]);
               } catch (_) {
                 rethrow;
@@ -137,6 +144,15 @@ class AssetsPage extends ConsumerWidget {
                   ratio: budgetRatio,
                   overspent: overspent,
                   onEdit: () => _editBudget(context, budgetFen),
+                ),
+                const SizedBox(height: 14),
+                _CategoryBudgetCard(
+                  items: categoryBudgets,
+                  onManage: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const CategoryBudgetsPage()),
+                    );
+                  },
                 ),
                 const SizedBox(height: 14),
                 _AnnualBillsEntry(
@@ -239,15 +255,7 @@ class _AccountBalanceCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppTheme.primarySoft,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(_accountIcon(item.account.id), color: AppTheme.primary, size: 20),
-          ),
+          AccountIconBadge(account: item.account, size: 40, iconSize: 20),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -297,6 +305,81 @@ class _EmptyAccountsCard extends StatelessWidget {
       child: const Text(
         '还没有支付方式，先去添加一个。',
         style: TextStyle(color: AppTheme.muted),
+      ),
+    );
+  }
+}
+
+class _CategoryBudgetCard extends StatelessWidget {
+  const _CategoryBudgetCard({
+    required this.items,
+    required this.onManage,
+  });
+
+  final List<CategoryBudgetProgress> items;
+  final VoidCallback onManage;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text('分类预算', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              TextButton(onPressed: onManage, child: const Text('管理')),
+            ],
+          ),
+          if (items.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                '还没有分类预算。可以给餐饮、交通这些支出设每月上限。',
+                style: TextStyle(color: AppTheme.muted, fontSize: 12, height: 1.4),
+              ),
+            )
+          else
+            for (final item in items.take(4))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Text(item.categoryName)),
+                        Text(
+                          '${Money.fromFen(item.spentFen).formatYuan(withSymbol: false)} / ${Money.fromFen(item.budgetFen).formatYuan(withSymbol: false)}',
+                          style: TextStyle(
+                            color: item.overspent ? AppTheme.expense : AppTheme.secondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        value: item.ratio,
+                        minHeight: 6,
+                        color: item.overspent ? AppTheme.expense : AppTheme.primary,
+                        backgroundColor: AppTheme.chip,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        ],
       ),
     );
   }
@@ -493,21 +576,6 @@ Color _balanceColor(int fen) {
   if (fen < 0) return _negativeAmount;
   if (fen == 0) return AppTheme.muted;
   return AppTheme.ink;
-}
-
-IconData _accountIcon(String accountId) {
-  switch (accountId) {
-    case 'wechat':
-      return Icons.chat_rounded;
-    case 'alipay':
-      return Icons.account_balance_wallet_rounded;
-    case 'cash':
-      return Icons.payments_rounded;
-    case 'bank':
-      return Icons.account_balance_rounded;
-    default:
-      return Icons.account_balance_wallet_rounded;
-  }
 }
 
 class _BudgetSheet extends ConsumerStatefulWidget {

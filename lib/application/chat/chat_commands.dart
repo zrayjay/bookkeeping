@@ -129,6 +129,7 @@ class ChatWithLedger {
     ChatAnalysisResult? analysis;
     ChatAnnualBillResult? annualBill;
     ChatPendingAction? pending;
+    ChatExportResult? export;
     ChatRecordAction? recordAction;
     final usedTools = <String>[];
     var mutated = false;
@@ -151,6 +152,7 @@ class ChatWithLedger {
         analysis: analysis,
         annualBill: annualBill,
         pending: pending,
+        export: export,
         usedTools: usedTools,
         mutatedLedger: mutated,
         mutatedSettings: mutatedSettings,
@@ -200,6 +202,7 @@ class ChatWithLedger {
         analysis = outcome.analysis ?? analysis;
         annualBill = outcome.annualBill ?? annualBill;
         pending = outcome.pending ?? pending;
+        export = outcome.export ?? export;
         recordAction = outcome.recordAction ?? recordAction;
         mutated = mutated || outcome.mutatedLedger;
         mutatedSettings = mutatedSettings || outcome.mutatedSettings;

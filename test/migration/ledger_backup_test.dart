@@ -79,6 +79,10 @@ void main() {
     expect(txs.first.merchant, '面馆');
     expect(await target.findRememberedCategory('面馆'), 'food');
     expect((await target.listAccounts()).any((item) => item.name == '信用卡'), isTrue);
+    expect(
+      (await target.listAccounts()).firstWhere((item) => item.name == '信用卡').iconKey,
+      'credit',
+    );
     expect(await targetBudget.loadMonthlyFen(), 180000);
     final nextSettings = await targetSettings.load();
     expect(nextSettings.model, 'demo');

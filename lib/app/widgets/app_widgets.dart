@@ -431,6 +431,31 @@ Future<DateTime?> showDatePickerSheet(
   );
 }
 
+class DateRangeSelection {
+  const DateRangeSelection({required this.from, required this.to});
+
+  final DateTime from;
+  final DateTime to;
+}
+
+Future<DateRangeSelection?> showDateRangePickerSheet(
+  BuildContext context, {
+  required DateTime from,
+  required DateTime to,
+  required DateTime firstDate,
+  required DateTime lastDate,
+}) {
+  return showAppBottomSheet<DateRangeSelection>(
+    context: context,
+    builder: (context) => _DateRangePickerSheet(
+      from: from,
+      to: to,
+      firstDate: firstDate,
+      lastDate: lastDate,
+    ),
+  );
+}
+
 class _DatePickerSheet extends StatefulWidget {
   const _DatePickerSheet({
     required this.current,
@@ -593,6 +618,301 @@ class _DatePickerSheetState extends State<_DatePickerSheet> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DateRangePickerSheet extends StatefulWidget {
+  const _DateRangePickerSheet({
+    required this.from,
+    required this.to,
+    required this.firstDate,
+    required this.lastDate,
+  });
+
+  final DateTime from;
+  final DateTime to;
+  final DateTime firstDate;
+  final DateTime lastDate;
+
+  @override
+  State<_DateRangePickerSheet> createState() => _DateRangePickerSheetState();
+}
+
+class _DateRangePickerSheetState extends State<_DateRangePickerSheet> {
+  late final DateTime _first;
+  late final DateTime _last;
+  late DateTime _from;
+  late DateTime _to;
+  bool _editingFrom = true;
+  late int _year;
+  late int _month;
+  late int _day;
+  late final FixedExtentScrollController _yearController;
+  late final FixedExtentScrollController _monthController;
+  late final FixedExtentScrollController _dayController;
+
+  DateTime get _active => _editingFrom ? _from : _to;
+
+  int get _yearCount => _last.year - _first.year + 1;
+  int get _minMonth => _year == _first.year ? _first.month : 1;
+  int get _maxMonth => _year == _last.year ? _last.month : 12;
+  int get _minDay =>
+      _year == _first.year && _month == _first.month ? _first.day : 1;
+  int get _maxDay {
+    final daysInMonth = DateTime(_year, _month + 1, 0).day;
+    if (_year == _last.year && _month == _last.month) {
+      return _last.day < daysInMonth ? _last.day : daysInMonth;
+    }
+    return daysInMonth;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _first = DateTime(
+      widget.firstDate.year,
+      widget.firstDate.month,
+      widget.firstDate.day,
+    );
+    _last = DateTime(
+      widget.lastDate.year,
+      widget.lastDate.month,
+      widget.lastDate.day,
+    );
+    _from = clampSelectableDate(widget.from, firstDate: _first, lastDate: _last);
+    _to = clampSelectableDate(widget.to, firstDate: _first, lastDate: _last);
+    _year = _from.year;
+    _month = _from.month;
+    _day = _from.day;
+    _yearController = FixedExtentScrollController(
+      initialItem: _year - _first.year,
+    );
+    _monthController = FixedExtentScrollController(
+      initialItem: _month - _minMonth,
+    );
+    _dayController = FixedExtentScrollController(initialItem: _day - _minDay);
+  }
+
+  @override
+  void dispose() {
+    _yearController.dispose();
+    _monthController.dispose();
+    _dayController.dispose();
+    super.dispose();
+  }
+
+  void _commitWheels() {
+    final date = DateTime(_year, _month, _day);
+    if (_editingFrom) {
+      _from = date;
+    } else {
+      _to = date;
+    }
+  }
+
+  void _syncMonthWheel() {
+    if (!_monthController.hasClients) return;
+    _monthController.jumpToItem(
+      (_month - _minMonth).clamp(0, _maxMonth - _minMonth),
+    );
+  }
+
+  void _syncDayWheel() {
+    if (!_dayController.hasClients) return;
+    _dayController.jumpToItem((_day - _minDay).clamp(0, _maxDay - _minDay));
+  }
+
+  void _syncYearWheel() {
+    if (!_yearController.hasClients) return;
+    _yearController.jumpToItem(_year - _first.year);
+  }
+
+  void _loadDate(DateTime date) {
+    final next = clampSelectableDate(date, firstDate: _first, lastDate: _last);
+    setState(() {
+      _year = next.year;
+      _month = next.month;
+      _day = next.day;
+    });
+    _syncYearWheel();
+    _syncMonthWheel();
+    _syncDayWheel();
+  }
+
+  void _switchSide(bool editingFrom) {
+    if (_editingFrom == editingFrom) return;
+    _commitWheels();
+    setState(() => _editingFrom = editingFrom);
+    _loadDate(_active);
+  }
+
+  void _selectYear(int index) {
+    final nextYear = _first.year + index;
+    setState(() {
+      _year = nextYear;
+      if (_month < _minMonth) _month = _minMonth;
+      if (_month > _maxMonth) _month = _maxMonth;
+      if (_day < _minDay) _day = _minDay;
+      if (_day > _maxDay) _day = _maxDay;
+    });
+    _syncMonthWheel();
+    _syncDayWheel();
+  }
+
+  void _selectMonth(int index) {
+    setState(() {
+      _month = _minMonth + index;
+      if (_day < _minDay) _day = _minDay;
+      if (_day > _maxDay) _day = _maxDay;
+    });
+    _syncDayWheel();
+  }
+
+  void _confirm() {
+    _commitWheels();
+    var from = _from;
+    var to = _to;
+    if (from.isAfter(to)) {
+      final swapped = from;
+      from = to;
+      to = swapped;
+    }
+    Navigator.pop(context, DateRangeSelection(from: from, to: to));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppOverlayColors.of(context);
+    return AppSheetScaffold(
+      title: '选择日期范围',
+      leading: AppSheetTextButton(
+        label: '取消',
+        onPressed: () => Navigator.pop(context),
+      ),
+      trailing: AppSheetTextButton(
+        label: '确定',
+        emphasized: true,
+        onPressed: _confirm,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _RangeSideChip(
+                  label: '开始',
+                  value: DateFormat('yyyy-MM-dd').format(_editingFrom ? DateTime(_year, _month, _day) : _from),
+                  selected: _editingFrom,
+                  onTap: () => _switchSide(true),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _RangeSideChip(
+                  label: '结束',
+                  value: DateFormat('yyyy-MM-dd').format(_editingFrom ? _to : DateTime(_year, _month, _day)),
+                  selected: !_editingFrom,
+                  onTap: () => _switchSide(false),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 220,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: colors.primarySoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                Row(
+                  children: [
+                    _DateWheel(
+                      controller: _yearController,
+                      count: _yearCount,
+                      selected: _year,
+                      labelOf: (index) => '${_first.year + index}',
+                      onSelected: _selectYear,
+                    ),
+                    _DateWheel(
+                      controller: _monthController,
+                      count: _maxMonth - _minMonth + 1,
+                      selected: _month,
+                      labelOf: (index) => '${_minMonth + index}',
+                      onSelected: _selectMonth,
+                    ),
+                    _DateWheel(
+                      controller: _dayController,
+                      count: _maxDay - _minDay + 1,
+                      selected: _day,
+                      labelOf: (index) => '${_minDay + index}',
+                      onSelected: (index) => setState(() => _day = _minDay + index),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RangeSideChip extends StatelessWidget {
+  const _RangeSideChip({
+    required this.label,
+    required this.value,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppTheme.primarySoft : AppTheme.chip,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? AppTheme.primary : AppTheme.muted,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? AppTheme.ink : AppTheme.secondary,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

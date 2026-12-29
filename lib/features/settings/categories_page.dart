@@ -512,13 +512,6 @@ class _CategoryManageTileState extends State<_CategoryManageTile> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (widget.custom)
-                              IconButton(
-                                tooltip: '编辑分类',
-                                onPressed: _handleEdit,
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.settings_outlined, color: AppTheme.muted, size: 20),
-                              ),
                             ReorderableDelayedDragStartListener(
                               index: widget.index,
                               child: Semantics(

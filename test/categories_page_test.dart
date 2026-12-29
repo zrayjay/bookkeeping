@@ -3,7 +3,9 @@ import 'package:bookkeeping/app/theme/app_theme.dart';
 import 'package:bookkeeping/application/ledger/category_commands.dart';
 import 'package:bookkeeping/features/settings/categories_page.dart';
 import 'package:bookkeeping/domain/ledger/entities/ledger_enums.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_category_budget_store.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_ledger_repository.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_recurring_rule_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +20,8 @@ void main() {
       ProviderScope(
         overrides: [
           ledgerRepositoryProvider.overrideWithValue(repo),
+          recurringRuleRepositoryProvider.overrideWithValue(InMemoryRecurringRuleRepository()),
+          categoryBudgetStoreProvider.overrideWithValue(InMemoryCategoryBudgetStore()),
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
@@ -189,17 +193,14 @@ void main() {
     expect((await repo.listCategories()).any((item) => item.id == 'income_other'), isTrue);
   });
 
-  testWidgets('custom category gear opens editor and built-in rows have no gear', (tester) async {
+  testWidgets('tapping a custom category opens the editor and rows have no gear', (tester) async {
     final repo = InMemoryLedgerRepository();
     await repo.ensureSeeded();
     await SaveCategory(repo).call(name: '宠物', type: TransactionType.expense, iconKey: 'pets');
     await pumpCategories(tester, repo);
-    expect(find.byTooltip('编辑分类'), findsOneWidget);
-    expect(
-      find.descendant(of: find.ancestor(of: find.text('餐饮'), matching: find.byType(Row)), matching: find.byTooltip('编辑分类')),
-      findsNothing,
-    );
-    await tester.tap(find.byTooltip('编辑分类'));
+    expect(find.byTooltip('编辑分类'), findsNothing);
+    expect(find.byIcon(Icons.settings_outlined), findsNothing);
+    await tester.tap(find.text('宠物（自定义）'));
     await tester.pumpAndSettle();
     expect(find.text('编辑分类'), findsOneWidget);
     expect(find.text('重命名'), findsNothing);

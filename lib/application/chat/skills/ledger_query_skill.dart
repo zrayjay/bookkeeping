@@ -34,7 +34,7 @@ class _QueryLedgerTool implements ChatToolPlugin {
         name: 'query_ledger',
         title: '查询收支',
         skillId: ChatSkillCatalog.ledgerQuery.id,
-        description: '按时间范围统计收入、支出、结余和分类花费。可按金额区间筛选。数字由应用本地计算，不要自己估算。',
+        description: '按时间范围统计收入、支出、结余和分类花费。可按分类、商户、支付方式或金额区间筛选。数字由应用本地计算，不要自己估算。',
         parameters: objectSchema(
           properties: {
             'period': stringProp('today / month / year，默认 month'),
@@ -42,6 +42,7 @@ class _QueryLedgerTool implements ChatToolPlugin {
             'type': stringProp('expense / income / all'),
             'category': stringProp('可选分类名'),
             'merchant': stringProp('可选商户名'),
+            'account': stringProp('可选支付方式名，如 微信 / 支付宝'),
             'amountYuan': stringProp('可选，精确金额'),
             'minYuan': stringProp('可选，最低金额，含该金额'),
             'maxYuan': stringProp('可选，最高金额，含该金额'),
@@ -58,6 +59,10 @@ class _QueryLedgerTool implements ChatToolPlugin {
     final bounds = _query.amountBounds(spec);
     if (bounds.error != null) {
       return ChatToolOutcome(content: bounds.error!);
+    }
+    final accountError = await _query.accountError(spec);
+    if (accountError != null) {
+      return ChatToolOutcome(content: accountError);
     }
     final result = await _query.run(spec);
     return ChatToolOutcome(
@@ -104,6 +109,7 @@ class _ListTransactionsTool implements ChatToolPlugin {
             'type': stringProp('expense / income / transfer / refund / all'),
             'category': stringProp('可选分类名'),
             'merchant': stringProp('可选商户名'),
+            'account': stringProp('可选支付方式名，如 微信 / 支付宝'),
             'amountYuan': stringProp('可选，精确金额'),
             'minYuan': stringProp('可选，最低金额，含该金额'),
             'maxYuan': stringProp('可选，最高金额，含该金额'),
@@ -121,6 +127,10 @@ class _ListTransactionsTool implements ChatToolPlugin {
     final bounds = _query.amountBounds(spec);
     if (bounds.error != null) {
       return ChatToolOutcome(content: bounds.error!);
+    }
+    final accountError = await _query.accountError(spec);
+    if (accountError != null) {
+      return ChatToolOutcome(content: accountError);
     }
     final limit = (parsed.integer('limit') ?? 12).clamp(1, 30);
     final matched = await _query.match(spec);
@@ -163,6 +173,7 @@ class _CompareLedgerTool implements ChatToolPlugin {
             'type': stringProp('expense / income / all'),
             'category': stringProp('可选分类名'),
             'merchant': stringProp('可选商户名'),
+            'account': stringProp('可选支付方式名，如 微信 / 支付宝'),
             'amountYuan': stringProp('可选，精确金额'),
             'minYuan': stringProp('可选，最低金额，含该金额'),
             'maxYuan': stringProp('可选，最高金额，含该金额'),
@@ -178,6 +189,10 @@ class _CompareLedgerTool implements ChatToolPlugin {
     final bounds = _query.amountBounds(spec);
     if (bounds.error != null) {
       return ChatToolOutcome(content: bounds.error!);
+    }
+    final accountError = await _query.accountError(spec);
+    if (accountError != null) {
+      return ChatToolOutcome(content: accountError);
     }
     final result = await _query.compare(spec);
     return ChatToolOutcome(
@@ -203,6 +218,7 @@ ChatQuerySpec _spec(ChatToolArgs args) {
     type: args.type(allowAll: true),
     category: args.string('category'),
     merchant: args.string('merchant'),
+    account: args.string('account'),
     amountYuan: args.string('amountYuan'),
     minYuan: args.string('minYuan'),
     maxYuan: args.string('maxYuan'),

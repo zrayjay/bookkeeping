@@ -11,6 +11,7 @@ class ChatQuerySpec {
     this.type,
     this.category = '',
     this.merchant = '',
+    this.account = '',
     this.amountYuan = '',
     this.minYuan = '',
     this.maxYuan = '',
@@ -23,6 +24,7 @@ class ChatQuerySpec {
   final TransactionType? type;
   final String category;
   final String merchant;
+  final String account;
   final String amountYuan;
   final String minYuan;
   final String maxYuan;

@@ -18,10 +18,10 @@ class InMemoryLedgerRepository implements LedgerRepository {
   Future<void> ensureSeeded() async {
     if (_accounts.isEmpty) {
       _accounts.addAll(const [
-        Account(id: 'wechat', name: '微信', sortOrder: 1),
-        Account(id: 'alipay', name: '支付宝', sortOrder: 2),
-        Account(id: 'cash', name: '现金', sortOrder: 3),
-        Account(id: 'bank', name: '银行卡', sortOrder: 4),
+        Account(id: 'wechat', name: '微信', sortOrder: 1, iconKey: 'wechat'),
+        Account(id: 'alipay', name: '支付宝', sortOrder: 2, iconKey: 'alipay'),
+        Account(id: 'cash', name: '现金', sortOrder: 3, iconKey: 'cash'),
+        Account(id: 'bank', name: '银行卡', sortOrder: 4, iconKey: 'bank'),
       ]);
     }
     if (_categories.isEmpty) {

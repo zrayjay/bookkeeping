@@ -273,7 +273,26 @@ class LedgerImportParser {
       );
     }
 
-    final categoryResult = _resolveCategory(_blankIfPlaceholder(cell('category')), type, categories);
+    final merchantRaw = _blankIfPlaceholder(cell('merchant'));
+    final merchant = merchantRaw.isEmpty ? '未填写商户' : merchantRaw;
+    final noteRaw = _blankIfPlaceholder(cell('note'));
+    final rawCategory = _blankIfPlaceholder(cell('category'));
+    var categoryResult = _resolveCategory(rawCategory, type, categories);
+    if (rawCategory.isEmpty && _isOfficialSource(sourceLabel) && type != TransactionType.transfer) {
+      categoryResult = _resolveOfficialMissingCategory(
+            type: type,
+            categories: categories,
+            tradeType: _blankIfPlaceholder(cell('tradeType')),
+            merchant: merchant,
+            note: noteRaw,
+          ) ??
+          categoryResult;
+    }
+    if (type == TransactionType.transfer &&
+        _isOfficialSource(sourceLabel) &&
+        (categoryResult == null || categoryResult.error != null || categoryResult.createName != null)) {
+      categoryResult = _resolveCategory('', type, categories);
+    }
     if (categoryResult == null) {
       return ImportPreviewRow(
         lineNumber: lineNumber,
@@ -295,9 +314,6 @@ class LedgerImportParser {
       );
     }
 
-    final merchantRaw = _blankIfPlaceholder(cell('merchant'));
-    final merchant = merchantRaw.isEmpty ? '未填写商户' : merchantRaw;
-    final noteRaw = _blankIfPlaceholder(cell('note'));
     final noteParts = [
       if (noteRaw.isNotEmpty) noteRaw,
       if (cell('tradeType').isNotEmpty && mapping.containsKey('type')) cell('tradeType'),
@@ -755,6 +771,104 @@ class LedgerImportParser {
     }
     return null;
   }
+
+  _CategoryMatch? _resolveOfficialMissingCategory({
+    required TransactionType type,
+    required List<Category> categories,
+    required String tradeType,
+    required String merchant,
+    required String note,
+  }) {
+    final expected = type == TransactionType.income ? TransactionType.income : TransactionType.expense;
+    final pool = categories.where((item) => item.type == expected).toList();
+    if (pool.isEmpty) return null;
+
+    if (type == TransactionType.refund || tradeType.contains('退款')) {
+      return _resolveCategory('退款', type, categories);
+    }
+
+    final hint = '$tradeType $merchant';
+    final contained = pool
+        .where((item) => item.name != '其他' && item.name != '其他收入' && hint.contains(item.name))
+        .toList()
+      ..sort((a, b) => b.name.length.compareTo(a.name.length));
+    if (contained.isNotEmpty) return _CategoryMatch(contained.first);
+
+    if (type != TransactionType.income) {
+      final keywordHint = '$tradeType $merchant $note';
+      for (final entry in _importKeywordMap.entries) {
+        if (!keywordHint.contains(entry.key)) continue;
+        final matched = pool.where((item) => item.id == entry.value);
+        if (matched.isNotEmpty) return _CategoryMatch(matched.first);
+      }
+    }
+
+    final createName = _officialMissingCategoryName(
+      type: type,
+      tradeType: tradeType,
+      merchant: merchant,
+    );
+    if (createName == null) return null;
+    return _resolveCategory(createName, type, categories);
+  }
+
+  String? _officialMissingCategoryName({
+    required TransactionType type,
+    required String tradeType,
+    required String merchant,
+  }) {
+    if (type == TransactionType.refund || tradeType.contains('退款')) return '退款';
+    var name = tradeType.trim();
+    if (name.endsWith('-退款')) {
+      name = name.substring(0, name.length - 3).trim();
+    }
+    if (name.isNotEmpty && name != '/' && name != '其他' && name.length <= 8) {
+      return name;
+    }
+    if (merchant.isNotEmpty && merchant != '未填写商户' && merchant.length <= 8) {
+      return merchant;
+    }
+    return null;
+  }
+
+  static const _importKeywordMap = <String, String>{
+    '瑞幸': 'food',
+    '美团': 'food',
+    '饿了么': 'food',
+    '肯德基': 'food',
+    '麦当劳': 'food',
+    '星巴克': 'food',
+    '食堂': 'food',
+    '餐厅': 'food',
+    '外卖': 'food',
+    '烧腊': 'food',
+    '饭店': 'food',
+    '小吃': 'food',
+    '美食': 'food',
+    '滴滴': 'transport',
+    '打车': 'transport',
+    '地铁': 'transport',
+    '公交': 'transport',
+    '铁路': 'transport',
+    '高铁': 'transport',
+    '火车': 'transport',
+    '客运': 'transport',
+    '列车': 'transport',
+    '加油': 'transport',
+    '充电': 'transport',
+    '话费': 'daily',
+    '手机充值': 'daily',
+    '盒马': 'daily',
+    '超市': 'daily',
+    '便利': 'daily',
+    '京东': 'shopping',
+    '淘宝': 'shopping',
+    '拼多多': 'shopping',
+    '医院': 'medical',
+    '药店': 'medical',
+    '电影': 'fun',
+    '游戏': 'fun',
+  };
 
   _CategoryMatch? _resolveCategory(String raw, TransactionType type, List<Category> categories) {
     final expected = type == TransactionType.income ? TransactionType.income : TransactionType.expense;

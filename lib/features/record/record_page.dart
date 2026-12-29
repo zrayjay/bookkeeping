@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/category_visuals.dart';
 import '../../app/widgets/app_widgets.dart';
@@ -439,6 +440,7 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                   children: [
                     ...accounts.map(
                       (item) => ChoiceChip(
+                        avatar: accountIconGlyph(item, size: 18),
                         label: Text(item.name),
                         selected: _accountId == item.id,
                         onSelected: (_) => setState(() => _accountId = item.id),
@@ -479,6 +481,7 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                     children: [
                       ...accounts.map(
                         (item) => ChoiceChip(
+                          avatar: accountIconGlyph(item, size: 18),
                           label: Text(item.name),
                           selected: _counterAccountId == item.id,
                           onSelected: (_) =>

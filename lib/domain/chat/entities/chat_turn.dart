@@ -155,6 +155,23 @@ enum ChatPendingKind {
   deleteFaq,
   resetFaqs,
   resetAssistantName,
+  deleteRecurring,
+  skipRecurring,
+  setCategoryBudget,
+  batchRecategorize,
+  batchReaccount,
+  batchDelete,
+  undoImport,
+}
+
+class ChatExportResult {
+  const ChatExportResult({
+    required this.fileName,
+    required this.bytes,
+  });
+
+  final String fileName;
+  final List<int> bytes;
 }
 
 class ChatPendingAction {
@@ -183,6 +200,7 @@ class ChatTurn {
     this.analysis,
     this.annualBill,
     this.pending,
+    this.export,
     this.usedTools = const [],
     this.mutatedLedger = false,
     this.mutatedSettings = false,
@@ -199,6 +217,7 @@ class ChatTurn {
   final ChatAnalysisResult? analysis;
   final ChatAnnualBillResult? annualBill;
   final ChatPendingAction? pending;
+  final ChatExportResult? export;
   final List<String> usedTools;
   final bool mutatedLedger;
   final bool mutatedSettings;
@@ -220,6 +239,7 @@ class ChatTurn {
       analysis: analysis,
       annualBill: annualBill,
       pending: clearPending ? null : pending ?? this.pending,
+      export: export,
       usedTools: usedTools,
       mutatedLedger: mutatedLedger,
       mutatedSettings: mutatedSettings,

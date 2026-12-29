@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_toast.dart';
 import '../../core/widgets/error/app_error.dart';
 import '../../core/widgets/loading/button_loading.dart';
 import '../../core/widgets/loading/skeleton_loading.dart';
+import '../../domain/ledger/account_icon_keys.dart';
 import '../../domain/ledger/entities/account.dart';
 
 class AccountsPage extends ConsumerStatefulWidget {
@@ -60,24 +62,10 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
     setState(() => _draftOrder = null);
   }
 
-  Future<void> _openActions(Account account) async {
-    final action = await showAppActionSheet<String>(
-      context: context,
-      title: account.name,
-      items: const [
-        AppActionSheetItem(value: 'rename', label: '重命名', icon: Icons.edit_rounded),
-        AppActionSheetItem(value: 'delete', label: '删除', icon: Icons.delete_outline_rounded, destructive: true),
-      ],
-    );
-    if (!mounted || action == null) return;
-    switch (action) {
-      case 'rename':
-        final updated = await showAccountEditor(context: context, account: account);
-        if (updated != null && mounted) {
-          ref.read(ledgerTickProvider.notifier).bump();
-        }
-      case 'delete':
-        await _delete(account);
+  Future<void> _edit(Account account) async {
+    final updated = await showAccountEditor(context: context, account: account);
+    if (updated != null && mounted) {
+      ref.read(ledgerTickProvider.notifier).bump();
     }
   }
 
@@ -110,13 +98,6 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
       backgroundColor: AppTheme.canvas,
       appBar: AppBar(
         title: const Text('支付方式'),
-        actions: [
-          IconButton(
-            tooltip: '新增支付方式',
-            onPressed: _add,
-            icon: const Icon(Icons.add_rounded),
-          ),
-        ],
       ),
       body: _buildBody(accountsAsync),
       bottomNavigationBar: SafeArea(
@@ -168,56 +149,153 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
       },
       itemBuilder: (context, index) {
         final item = items[index];
-        return Padding(
+        return _AccountManageTile(
           key: ValueKey(item.id),
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Material(
-            color: AppTheme.surface,
-            borderRadius: BorderRadius.circular(20),
-            child: InkWell(
-              onTap: () => _openActions(item),
-              borderRadius: BorderRadius.circular(20),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: AppTheme.primarySoft,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Icon(Icons.account_balance_wallet_rounded, color: AppTheme.primary, size: 20),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        item.name,
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    ReorderableDelayedDragStartListener(
-                      index: index,
-                      child: Semantics(
-                        label: '长按拖动排序',
-                        button: true,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          child: Icon(
-                            Icons.drag_indicator_rounded,
-                            color: AppTheme.muted,
+          account: item,
+          index: index,
+          onEdit: () => _edit(item),
+          onDelete: () => _delete(item),
+        );
+      },
+    );
+  }
+}
+
+class _AccountManageTile extends StatefulWidget {
+  const _AccountManageTile({
+    super.key,
+    required this.account,
+    required this.index,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Account account;
+  final int index;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  State<_AccountManageTile> createState() => _AccountManageTileState();
+}
+
+class _AccountManageTileState extends State<_AccountManageTile> {
+  static const _actionWidth = 88.0;
+  double _offset = 0;
+
+  bool get _open => _offset <= -_actionWidth + 0.5;
+
+  void _close() {
+    if (_offset == 0) return;
+    setState(() => _offset = 0);
+  }
+
+  void _handleEdit() {
+    if (_open) {
+      _close();
+      return;
+    }
+    widget.onEdit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Stack(
+          children: [
+            if (_offset < 0)
+              Positioned.fill(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: SizedBox(
+                    width: _actionWidth,
+                    child: Material(
+                      color: AppTheme.expense,
+                      child: InkWell(
+                        onTap: () {
+                          _close();
+                          widget.onDelete();
+                        },
+                        child: const Center(
+                          child: Text(
+                            '删除',
+                            style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
                           ),
                         ),
                       ),
                     ),
-                  ],
+                  ),
+                ),
+              ),
+            GestureDetector(
+              onHorizontalDragUpdate: (details) {
+                setState(() {
+                  _offset = (_offset + details.delta.dx).clamp(-_actionWidth, 0);
+                });
+              },
+              onHorizontalDragEnd: (details) {
+                final shouldOpen = _offset < -_actionWidth / 2 || (details.primaryVelocity ?? 0) < -240;
+                setState(() => _offset = shouldOpen ? -_actionWidth : 0);
+              },
+              child: Transform.translate(
+                offset: Offset(_offset, 0),
+                child: Material(
+                  color: AppTheme.surface,
+                  child: InkWell(
+                    onTap: _handleEdit,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: '删除支付方式',
+                            onPressed: widget.onDelete,
+                            visualDensity: VisualDensity.compact,
+                            icon: Container(
+                              width: 22,
+                              height: 22,
+                              decoration: const BoxDecoration(
+                                color: AppTheme.expense,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.remove, color: Colors.white, size: 16),
+                            ),
+                          ),
+                          AccountIconBadge(account: widget.account),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              widget.account.name,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          ReorderableDelayedDragStartListener(
+                            index: widget.index,
+                            child: Semantics(
+                              label: '长按拖动排序',
+                              button: true,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                child: Icon(
+                                  Icons.drag_indicator_rounded,
+                                  color: AppTheme.muted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
 }
@@ -243,6 +321,8 @@ class AccountEditorSheet extends ConsumerStatefulWidget {
 
 class _AccountEditorSheetState extends ConsumerState<AccountEditorSheet> {
   late final TextEditingController _name;
+  late String _iconKey;
+  bool _iconTouched = false;
   String? _error;
   bool _saving = false;
 
@@ -250,10 +330,27 @@ class _AccountEditorSheetState extends ConsumerState<AccountEditorSheet> {
   void initState() {
     super.initState();
     _name = TextEditingController(text: widget.account?.name ?? '');
+    final current = widget.account;
+    _iconKey = current == null
+        ? 'wallet'
+        : resolvedAccountIconKey(
+            iconKey: current.iconKey,
+            accountId: current.id,
+            name: current.name,
+          );
+    _name.addListener(_syncIconFromName);
+  }
+
+  void _syncIconFromName() {
+    if (widget.account != null || _iconTouched) return;
+    final inferred = inferAccountIconKey(_name.text);
+    if (inferred == null || inferred == _iconKey) return;
+    setState(() => _iconKey = inferred);
   }
 
   @override
   void dispose() {
+    _name.removeListener(_syncIconFromName);
     _name.dispose();
     super.dispose();
   }
@@ -267,6 +364,7 @@ class _AccountEditorSheetState extends ConsumerState<AccountEditorSheet> {
     final result = await ref.read(saveAccountProvider).call(
           id: widget.account?.id,
           name: _name.text,
+          iconKey: _iconKey,
         );
     if (!mounted) return;
     if (result.isFailure) {
@@ -283,7 +381,8 @@ class _AccountEditorSheetState extends ConsumerState<AccountEditorSheet> {
   Widget build(BuildContext context) {
     final editing = widget.account != null;
     return AppSheetScaffold(
-      title: editing ? '重命名支付方式' : '新增支付方式',
+      title: editing ? '编辑支付方式' : '新增支付方式',
+      scrollable: true,
       footer: SizedBox(
         width: double.infinity,
         child: AppButton(
@@ -298,6 +397,20 @@ class _AccountEditorSheetState extends ConsumerState<AccountEditorSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Center(
+            child: Container(
+              width: 72,
+              height: 72,
+              decoration: const BoxDecoration(
+                color: AppTheme.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: accountIconGlyphForKey(_iconKey, size: 34, color: Colors.white),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           TextField(
             controller: _name,
             autofocus: true,
@@ -313,6 +426,59 @@ class _AccountEditorSheetState extends ConsumerState<AccountEditorSheet> {
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(_error!, style: const TextStyle(color: AppTheme.expense)),
+          ],
+          const SizedBox(height: 8),
+          for (final group in accountIconGroupsForPicker()) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12, top: 14),
+              child: Center(
+                child: Text(
+                  group.title,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.muted),
+                ),
+              ),
+            ),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: group.icons.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 5,
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 14,
+              ),
+              itemBuilder: (context, index) {
+                final option = group.icons[index];
+                final active = option.key == _iconKey;
+                return Tooltip(
+                  message: option.label,
+                  child: InkWell(
+                    onTap: () {
+                      FocusScope.of(context).unfocus();
+                      setState(() {
+                        _iconTouched = true;
+                        _iconKey = option.key;
+                      });
+                    },
+                    customBorder: const CircleBorder(),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      decoration: BoxDecoration(
+                        color: active ? AppTheme.primary : AppTheme.chip,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: accountIconGlyphForKey(
+                          option.key,
+                          size: 24,
+                          color: active ? Colors.white : AppTheme.secondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
           ],
         ],
       ),

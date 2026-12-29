@@ -17,6 +17,8 @@ import '../chat/assistant_avatar.dart';
 import '../chat/chat_page.dart';
 import '../ledger/actions/ledger_batch_actions.dart';
 import '../ledger/ledger_manage_page.dart';
+import '../ledger/recurring_page.dart';
+import '../settings/auto_backup_page.dart';
 import '../ledger/selection/ledger_selection.dart';
 import '../ledger/widgets/ledger_selection_bar.dart';
 import '../record/record_page.dart';
@@ -138,6 +140,9 @@ class _HomePageState extends ConsumerState<HomePage>
     final categories = ref.watch(categoriesProvider);
     final accounts = ref.watch(accountsProvider);
     final budgetFen = ref.watch(monthlyBudgetProvider).value ?? 0;
+    final dueRecurring = ref.watch(dueRecurringBillsProvider).asData?.value ?? const [];
+    final backupSettings = ref.watch(autoBackupSettingsProvider).asData?.value;
+    final backupOverdue = backupSettings?.overdue(ref.watch(clockProvider).now()) == true;
     final modelReady =
         ref.watch(modelSettingsProvider).asData?.value.isReady == true;
     if (summary.hasError && !summary.hasValue) {
@@ -156,7 +161,7 @@ class _HomePageState extends ConsumerState<HomePage>
         summaryMatchesShown ? summaryValue.monthExpense : Money.zero();
     final todayExpense =
         summaryMatchesShown ? summaryValue.todayExpense : Money.zero();
-    final now = DateTime.now();
+    final now = ref.watch(clockProvider).now();
     final viewingCurrentMonth =
         month.year == now.year && month.month == now.month;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
@@ -377,6 +382,37 @@ class _HomePageState extends ConsumerState<HomePage>
               ],
             ),
           ),
+          if (!_selection.active && (dueRecurring.isNotEmpty || backupOverdue))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Column(
+                children: [
+                  if (dueRecurring.isNotEmpty)
+                    _HomeNoticeBanner(
+                      icon: Icons.event_repeat_rounded,
+                      text: '有 ${dueRecurring.length} 笔周期账待入账',
+                      action: '去处理',
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => const RecurringPage()),
+                        );
+                      },
+                    ),
+                  if (dueRecurring.isNotEmpty && backupOverdue) const SizedBox(height: 8),
+                  if (backupOverdue)
+                    _HomeNoticeBanner(
+                      icon: Icons.backup_rounded,
+                      text: '账本该备份了',
+                      action: '去备份',
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => const AutoBackupPage()),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ),
           Expanded(
             child: _buildMonthCards(
               selectedMonth: selectedMonth,
@@ -501,7 +537,6 @@ class _HomePageState extends ConsumerState<HomePage>
             .setMonth(DateTime(month.year, month.month - 1));
       },
       onOpen: _openEditor,
-      onMore: _openActions,
       onDelete: _confirmDelete,
       onRetrySummary: () => ref.invalidate(summaryProvider),
       onRetryTransactions: () => ref.invalidate(transactionsProvider),
@@ -548,7 +583,6 @@ class _HomePageState extends ConsumerState<HomePage>
       onNextMonth: () {},
       onPreviousMonth: () {},
       onOpen: (_) {},
-      onMore: (_) {},
       onDelete: (_) {},
       onRetrySummary: () {},
       onRetryTransactions: () {},
@@ -560,32 +594,6 @@ class _HomePageState extends ConsumerState<HomePage>
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => RecordPage(transaction: tx)),
     );
-  }
-
-  Future<void> _openActions(LedgerTransaction tx) async {
-    final action = await showAppActionSheet<String>(
-      context: context,
-      title: tx.merchant,
-      items: const [
-        AppActionSheetItem(
-          value: 'edit',
-          label: '修改',
-          icon: Icons.edit_rounded,
-        ),
-        AppActionSheetItem(
-          value: 'delete',
-          label: '删除',
-          icon: Icons.delete_outline_rounded,
-          destructive: true,
-        ),
-      ],
-    );
-    if (!mounted || action == null) return;
-    if (action == 'edit') {
-      await _openEditor(tx);
-      return;
-    }
-    await _confirmDelete(tx);
   }
 
   void _toggleSelected(LedgerTransaction tx) {
@@ -759,7 +767,6 @@ class _HomeMonthBody extends StatelessWidget {
     required this.onNextMonth,
     required this.onPreviousMonth,
     required this.onOpen,
-    required this.onMore,
     required this.onDelete,
     required this.onRetrySummary,
     required this.onRetryTransactions,
@@ -788,7 +795,6 @@ class _HomeMonthBody extends StatelessWidget {
   final VoidCallback onNextMonth;
   final VoidCallback onPreviousMonth;
   final ValueChanged<LedgerTransaction> onOpen;
-  final ValueChanged<LedgerTransaction> onMore;
   final ValueChanged<LedgerTransaction> onDelete;
   final VoidCallback onRetrySummary;
   final VoidCallback onRetryTransactions;
@@ -893,7 +899,6 @@ class _HomeMonthBody extends StatelessWidget {
               onLoadMore: () => onLoadMore(monthItems.length),
               onRetryMore: () => onLoadMore(monthItems.length),
               onOpen: onOpen,
-              onMore: onMore,
               onDelete: onDelete,
               onToggle: onToggle,
             ),
@@ -1050,18 +1055,44 @@ class _HomeMonthPull extends StatefulWidget {
   State<_HomeMonthPull> createState() => _HomeMonthPullState();
 }
 
-class _HomeMonthPullState extends State<_HomeMonthPull> {
+class _HomeMonthPullState extends State<_HomeMonthPull>
+    with SingleTickerProviderStateMixin {
   static const _trigger = 72.0;
   static const _maxDrag = 112.0;
 
+  late final AnimationController _reset;
   double _topDrag = 0;
   double _bottomDrag = 0;
+  double _resetTopFrom = 0;
+  double _resetBottomFrom = 0;
   bool _topDragging = false;
   bool _bottomDragging = false;
   bool _armedHaptic = false;
   bool _pointerDown = false;
   ScrollMetrics? _metrics;
-  BuildContext? _scrollContext;
+
+  @override
+  void initState() {
+    super.initState();
+    _reset = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+    )..addListener(_onResetTick);
+  }
+
+  @override
+  void dispose() {
+    _reset.dispose();
+    super.dispose();
+  }
+
+  void _onResetTick() {
+    final t = Curves.easeOutCubic.transform(_reset.value);
+    setState(() {
+      _topDrag = _resetTopFrom * (1 - t);
+      _bottomDrag = _resetBottomFrom * (1 - t);
+    });
+  }
 
   bool get _topArmed => widget.canGoNext && _topDrag >= _trigger;
   bool get _bottomArmed =>
@@ -1080,7 +1111,6 @@ class _HomeMonthPullState extends State<_HomeMonthPull> {
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
     _metrics = notification.metrics;
-    _scrollContext = notification.context ?? _scrollContext;
 
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
@@ -1092,13 +1122,9 @@ class _HomeMonthPullState extends State<_HomeMonthPull> {
       _armedHaptic = false;
     }
 
-    if (_topDrag > 0) {
-      _jumpTo(0);
-    } else if (_bottomDrag > 0) {
-      _jumpTo(notification.metrics.maxScrollExtent);
-    }
-
-    if (notification is ScrollEndNotification && !_pointerDown) {
+    if (notification is ScrollEndNotification &&
+        !_pointerDown &&
+        !_reset.isAnimating) {
       _resetPull();
     }
     return false;
@@ -1107,12 +1133,12 @@ class _HomeMonthPullState extends State<_HomeMonthPull> {
   bool _onScrollMetrics(ScrollMetricsNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
     _metrics = notification.metrics;
-    _scrollContext = notification.context;
     return false;
   }
 
   void _onPointerDown(PointerDownEvent event) {
     if (!widget.enabled) return;
+    if (_reset.isAnimating) _reset.stop();
     _pointerDown = true;
     final metrics = _metrics;
     _topDragging = metrics == null || metrics.pixels <= 0.5;
@@ -1130,15 +1156,11 @@ class _HomeMonthPullState extends State<_HomeMonthPull> {
 
     if (_bottomDrag > 0) {
       _applyBottom(_bottomDrag - dy);
-      if (_bottomDrag > 0 && metrics != null) {
-        _jumpTo(metrics.maxScrollExtent);
-      }
       return;
     }
 
     if (_topDrag > 0) {
       _applyTop(_topDrag + dy);
-      if (_topDrag > 0) _jumpTo(0);
       return;
     }
 
@@ -1146,7 +1168,6 @@ class _HomeMonthPullState extends State<_HomeMonthPull> {
         (metrics == null || metrics.pixels <= 0.5) &&
         dy > 0) {
       _applyTop(_topDrag + dy);
-      if (_topDrag > 0) _jumpTo(0);
       return;
     }
 
@@ -1154,9 +1175,6 @@ class _HomeMonthPullState extends State<_HomeMonthPull> {
         metrics != null && metrics.pixels >= metrics.maxScrollExtent - 0.5;
     if (widget.bottomEnabled && _bottomDragging && atBottom && dy < 0) {
       _applyBottom(_bottomDrag - dy);
-      if (_bottomDrag > 0) {
-        _jumpTo(metrics.maxScrollExtent);
-      }
     }
   }
 
@@ -1165,38 +1183,40 @@ class _HomeMonthPullState extends State<_HomeMonthPull> {
     _pointerDown = false;
     final goNext = widget.enabled && _topArmed;
     final goPrevious = widget.enabled && _bottomArmed;
-    _resetPull();
     if (goNext) {
+      _resetPull();
       widget.onNextMonth();
     } else if (goPrevious) {
+      _resetPull();
       widget.onPreviousMonth();
+    } else {
+      _animateReset();
     }
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
     _pointerDown = false;
-    _resetPull();
+    _animateReset();
+  }
+
+  void _animateReset() {
+    _topDragging = false;
+    _bottomDragging = false;
+    if (_topDrag <= 0 && _bottomDrag <= 0) {
+      _resetPull();
+      return;
+    }
+    _resetTopFrom = _topDrag;
+    _resetBottomFrom = _bottomDrag;
+    _reset.forward(from: 0);
   }
 
   void _resetPull() {
+    if (_reset.isAnimating) _reset.stop();
     _topDragging = false;
     _bottomDragging = false;
     _applyTop(0);
     _applyBottom(0);
-  }
-
-  void _jumpTo(double offset) {
-    final context = _scrollContext;
-    if (context == null || !context.mounted) return;
-    final position = Scrollable.maybeOf(context)?.position;
-    if (position == null || !position.hasPixels) return;
-    final target = offset.clamp(
-      position.minScrollExtent,
-      position.maxScrollExtent,
-    );
-    if ((position.pixels - target).abs() > 0.5) {
-      position.jumpTo(target);
-    }
   }
 
   void _applyTop(double value) {
@@ -1305,7 +1325,6 @@ class _TransactionList extends StatelessWidget {
     required this.onLoadMore,
     required this.onRetryMore,
     required this.onOpen,
-    required this.onMore,
     required this.onDelete,
     required this.onToggle,
   });
@@ -1320,7 +1339,6 @@ class _TransactionList extends StatelessWidget {
   final VoidCallback onLoadMore;
   final VoidCallback onRetryMore;
   final ValueChanged<LedgerTransaction> onOpen;
-  final ValueChanged<LedgerTransaction> onMore;
   final ValueChanged<LedgerTransaction> onDelete;
   final ValueChanged<LedgerTransaction> onToggle;
 
@@ -1421,7 +1439,6 @@ class _TransactionList extends StatelessWidget {
                     selecting: selecting,
                     selected: selectedIds.contains(tx.id),
                     onTap: () => selecting ? onToggle(tx) : onOpen(tx),
-                    onLongPress: selecting ? null : () => onMore(tx),
                     onDelete: selecting ? null : () => onDelete(tx),
                   ),
               ],
@@ -1573,6 +1590,56 @@ class _HomeAiButton extends ConsumerWidget {
           onTap: onTap,
           customBorder: const CircleBorder(),
           child: const AssistantAvatar(size: 44),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeNoticeBanner extends StatelessWidget {
+  const _HomeNoticeBanner({
+    required this.icon,
+    required this.text,
+    required this.action,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String text;
+  final String action;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppTheme.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: AppTheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              Text(
+                action,
+                style: const TextStyle(
+                  color: AppTheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

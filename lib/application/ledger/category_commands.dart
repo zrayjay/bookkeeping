@@ -6,7 +6,9 @@ import '../../core/result/result.dart';
 import '../../domain/ledger/category_icon_keys.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
+import '../../domain/ledger/ports/category_budget_store.dart';
 import '../../domain/ledger/repositories/ledger_repository.dart';
+import '../../domain/ledger/repositories/recurring_rule_repository.dart';
 
 class SaveCategory {
   SaveCategory(this._repository, {Uuid? uuid}) : _uuid = uuid ?? const Uuid();
@@ -86,9 +88,16 @@ class SaveCategory {
 }
 
 class DeleteCategory {
-  DeleteCategory(this._repository);
+  DeleteCategory(
+    this._repository, {
+    RecurringRuleRepository? recurringRules,
+    CategoryBudgetStore? categoryBudgets,
+  })  : _recurringRules = recurringRules,
+        _categoryBudgets = categoryBudgets;
 
   final LedgerRepository _repository;
+  final RecurringRuleRepository? _recurringRules;
+  final CategoryBudgetStore? _categoryBudgets;
 
   Future<Result<void>> call(String id) async {
     final categories = await _repository.listCategories();
@@ -103,6 +112,14 @@ class DeleteCategory {
     }
     final replacement = _replacementFor(current, sameType);
     await _repository.deleteCategory(id, replacementId: replacement.id);
+    await _recurringRules?.reassignCategory(id, replacement.id);
+    final budgets = _categoryBudgets;
+    if (budgets != null) {
+      final currentBudgets = await budgets.load();
+      if (currentBudgets.remove(id) != null) {
+        await budgets.save(currentBudgets);
+      }
+    }
     await AppLog.info('category', '删除分类 ${current.name}');
     return const Success(null);
   }

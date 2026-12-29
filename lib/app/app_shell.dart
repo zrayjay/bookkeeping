@@ -35,7 +35,8 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderStateMixin {
+class _AppShellState extends ConsumerState<AppShell>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _tabBarHeight = 64.0;
   static const _tabBarSide = 16.0;
   static const _tabBarFloat = 10.0;
@@ -52,6 +53,7 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _menuController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 250),
@@ -59,6 +61,8 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
     );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _recoverLostScreenshots();
+      await _consumeIncomingCaptures();
+      await _runStartupMaintenance();
       try {
         await _cameraCache.deleteEmptyFiles();
         await _cameraCache.sweepAbandonedCameraFiles();
@@ -70,8 +74,16 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _menuController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _consumeIncomingCaptures();
+    }
   }
 
   Future<void> _recoverLostScreenshots() async {
@@ -93,6 +105,62 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
       await _ingestPickedFiles([file], sourceType: CaptureSourceType.camera);
     } catch (_) {
       // 测试环境没有选图插件时直接跳过。
+    }
+  }
+
+  Future<void> _runStartupMaintenance() async {
+    try {
+      final posted = await ref.read(postDueRecurringBillsProvider).call(autoOnly: true);
+      if (posted.isSuccess && posted.requireValue > 0 && mounted) {
+        ref.read(ledgerTickProvider.notifier).bump();
+        showAppToast(context, '已自动入账 ${posted.requireValue} 笔周期账', tone: AppToastTone.success);
+      } else if (mounted) {
+        ref.invalidate(dueRecurringBillsProvider);
+      }
+    } catch (_) {}
+    try {
+      final backup = await ref.read(runAutoBackupProvider).call();
+      if (backup.isSuccess && mounted) {
+        ref.read(ledgerTickProvider.notifier).bump();
+        showAppToast(context, '已完成本机自动备份', tone: AppToastTone.success);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _consumeIncomingCaptures() async {
+    if (_capturing || !mounted) return;
+    try {
+      final source = ref.read(incomingCaptureSourceProvider);
+      final shared = await source.takeSharedImagePaths();
+      if (shared.isNotEmpty) {
+        await _ingestPickedFiles(
+          shared.map(XFile.new).toList(),
+          sourceType: CaptureSourceType.share,
+        );
+      }
+    } catch (_) {
+      // 测试环境没有分享通道时直接跳过。
+    }
+  }
+
+  Future<void> _recognizeLatestScreenshot() async {
+    if (_capturing) return;
+    try {
+      final source = ref.read(incomingCaptureSourceProvider);
+      final pasted = await source.takePasteboardImagePath();
+      final latest = pasted ?? await source.latestRecentScreenshotPath();
+      if (latest == null || latest.isEmpty) {
+        if (!mounted) return;
+        showAppToast(context, '没有找到刚刚的截图，请先截屏或复制图片', tone: AppToastTone.info);
+        return;
+      }
+      await _ingestPickedFiles(
+        [XFile(latest)],
+        sourceType: CaptureSourceType.share,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showAppToast(context, '读取最新截图失败', tone: AppToastTone.error);
     }
   }
 
@@ -138,6 +206,7 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
     CaptureSourceType sourceType = CaptureSourceType.gallery,
   }) async {
     final fromCamera = sourceType == CaptureSourceType.camera;
+    final fromShare = sourceType == CaptureSourceType.share;
     if (_capturing || files.isEmpty) {
       if (fromCamera) {
         for (final file in files) {
@@ -146,7 +215,11 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
       }
       return;
     }
-    final progressLabel = fromCamera ? '正在识别照片' : '正在识别截图';
+    final progressLabel = fromCamera
+        ? '正在识别照片'
+        : fromShare
+            ? '正在识别分享图片'
+            : '正在识别截图';
     final skipped = files.length > CaptureBatchSummary.maxBatchSize
         ? files.length - CaptureBatchSummary.maxBatchSize
         : 0;
@@ -273,6 +346,13 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
     await _recognizeCamera();
   }
 
+  Future<void> _chooseLatestScreenshot() async {
+    if (_capturing) return;
+    await _closeMenu();
+    if (!mounted) return;
+    await _recognizeLatestScreenshot();
+  }
+
   Future<void> _chooseChat() async {
     await _closeMenu();
     if (!mounted) return;
@@ -356,6 +436,7 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
                       onRecord: _chooseRecord,
                       onCapture: _chooseCapture,
                       onCamera: _chooseCamera,
+                      onLatestScreenshot: _chooseLatestScreenshot,
                       onChat: modelReady ? _chooseChat : null,
                     ),
                   ),

@@ -16,6 +16,7 @@ class ChatToolOutcome {
     this.analysis,
     this.annualBill,
     this.pending,
+    this.export,
     this.mutatedLedger = false,
     this.mutatedSettings = false,
     this.recordAction,
@@ -31,6 +32,7 @@ class ChatToolOutcome {
   final ChatAnalysisResult? analysis;
   final ChatAnnualBillResult? annualBill;
   final ChatPendingAction? pending;
+  final ChatExportResult? export;
   final bool mutatedLedger;
   final bool mutatedSettings;
   final ChatRecordAction? recordAction;

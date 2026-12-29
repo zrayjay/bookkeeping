@@ -117,6 +117,26 @@ class ChatToolArgs {
     ];
   }
 
+  bool? flag(String key) {
+    switch (string(key).toLowerCase()) {
+      case 'true':
+      case '1':
+      case 'yes':
+      case '是':
+      case '开启':
+      case '打开':
+        return true;
+      case 'false':
+      case '0':
+      case 'no':
+      case '否':
+      case '关闭':
+        return false;
+      default:
+        return null;
+    }
+  }
+
   DateTime? time(String key) {
     final text = string(key);
     if (text.isEmpty) return null;

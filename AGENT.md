@@ -6,7 +6,7 @@
 
 本地 Flutter 记账应用，包名 `bookkeeping`，应用 ID `com.zrayjay.bookkeeping`。支持 Android 和 iOS。账本留在本机，可通过扫码或备份文件迁移。
 
-当前能力包括：手动记账、截图/拍照识别、可选模型识别、待确认、账单整理、导入与撤销、分类和支付方式、资产、预算、分析、本地 AI 助手、备份迁移、版本更新。
+当前能力包括：手动记账、截图/拍照识别、系统分享和最新截图识别、可选模型识别、待确认、账单整理、周期账、导入与撤销、分类和支付方式、资产、总预算和分类预算、分析、本地 AI 助手、备份迁移、自动备份、流水导出、版本更新。
 
 技术栈：
 
@@ -141,7 +141,7 @@
 
 ## 6. 数据库与兼容
 
-当前 SQLite schema 版本以 `LedgerDatabaseSchema.version` 为准，现在是 4。
+当前 SQLite schema 版本以 `LedgerDatabaseSchema.version` 为准，现在是 6。
 
 改表时必须同时做完这些事：
 
@@ -161,7 +161,7 @@
 
 覆盖安装必须保留 `bookkeeping.db`。卸载会清空账本，未经用户确认不得卸载真机应用。
 
-备份格式是 `bookkeeping.backup`，当前 version 1。新增字段必须让旧备份仍能恢复；缺字段时给安全默认值。旧 App 读不懂的更高备份版本应明确失败，并提示先升级。
+备份格式是 `bookkeeping.backup`，当前 version 2。新增字段必须让旧备份仍能恢复；缺字段时给安全默认值。旧 App 读不懂的更高备份版本应明确失败，并提示先升级。
 
 `SharedPreferences`、安全存储、Documents 文件里的配置，新增键可以；改键名必须做迁移。
 

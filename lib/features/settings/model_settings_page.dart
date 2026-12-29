@@ -264,27 +264,6 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
     }
   }
 
-  Future<void> _openMore() async {
-    final action = await showAppActionSheet<String>(
-      context: context,
-      title: '模型识别',
-      items: const [
-        AppActionSheetItem(value: 'refresh', label: '重新获取模型', icon: Icons.refresh_rounded),
-        AppActionSheetItem(
-          value: 'clear',
-          label: '清除模型缓存',
-          icon: Icons.delete_outline_rounded,
-          destructive: true,
-        ),
-      ],
-    );
-    if (action == 'refresh') {
-      await _fetchModels();
-    } else if (action == 'clear') {
-      await _clearCache();
-    }
-  }
-
   Future<void> _save() async {
     if (_busy) return;
     if (_enabled) {
@@ -358,14 +337,6 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
       backgroundColor: AppTheme.canvas,
       appBar: AppBar(
         title: const Text('模型识别'),
-        actions: [
-          if (!_loading && !_loadFailed)
-            IconButton(
-              tooltip: '更多',
-              onPressed: _busy ? null : _openMore,
-              icon: const Icon(Icons.more_horiz_rounded),
-            ),
-        ],
       ),
       body: _loading
           ? const FormPageSkeleton()
@@ -502,6 +473,13 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
                             value: _selectedModel,
                             enabled: !_fetching,
                             onTap: _fetching ? () {} : _pickModel,
+                          ),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: _busy ? null : _clearCache,
+                              child: Text(_clearing ? '正在清除' : '清除模型缓存'),
+                            ),
                           ),
                         ],
                       ),

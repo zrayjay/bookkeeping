@@ -7,11 +7,12 @@ import '../ledger/entities/account.dart';
 import '../ledger/entities/category.dart';
 import '../ledger/entities/import_batch.dart';
 import '../ledger/entities/ledger_transaction.dart';
+import '../ledger/entities/recurring_rule.dart';
 
 class BackupLimits {
   static const maxFileBytes = 20 * 1024 * 1024;
   static const format = 'bookkeeping.backup';
-  static const version = 1;
+  static const version = 2;
   static const fileExtension = 'json';
 }
 
@@ -34,6 +35,8 @@ class LedgerBackup {
     this.chatHistory = const [],
     this.modelCatalog = const {},
     this.importBatches = const [],
+    this.recurringRules = const [],
+    this.categoryBudgets = const {},
   });
 
   final DateTime exportedAt;
@@ -53,6 +56,8 @@ class LedgerBackup {
   final List<ChatMessage> chatHistory;
   final Map<String, List<String>> modelCatalog;
   final List<ImportBatch> importBatches;
+  final List<RecurringRule> recurringRules;
+  final Map<String, int> categoryBudgets;
 }
 
 class BackupPreview {

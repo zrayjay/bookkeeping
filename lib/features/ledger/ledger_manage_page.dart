@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_toast.dart';
@@ -298,25 +299,19 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
     final now = DateTime.now();
     final first = DateTime(transactionQueryEarliest, 1, 1);
     final last = DateTime(now.year, now.month, now.day);
-    final from = await showDatePickerSheet(
+    final picked = await showDateRangePickerSheet(
       context,
-      current: _session.query.from ?? last,
+      from: _session.query.from ?? last,
+      to: _session.query.to ?? last,
       firstDate: first,
       lastDate: last,
     );
-    if (from == null || !mounted) return;
-    final to = await showDatePickerSheet(
-      context,
-      current: _session.query.to ?? last,
-      firstDate: first,
-      lastDate: last,
-    );
-    if (to == null || !mounted) return;
+    if (picked == null || !mounted) return;
     _updateQuery(
       _session.query.copyWith(
         timeScope: TransactionTimeScope.custom,
-        from: from,
-        to: to,
+        from: picked.from,
+        to: picked.to,
       ),
     );
   }
@@ -377,6 +372,7 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
           AppActionSheetItem(
             value: account.id,
             label: account.name,
+            leading: accountIconGlyph(account, size: 20, color: AppTheme.ink),
             selected: _session.query.accountId == account.id,
           ),
       ],

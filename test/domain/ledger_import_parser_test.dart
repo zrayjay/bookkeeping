@@ -5,6 +5,7 @@ import 'package:bookkeeping/domain/ledger/entities/category.dart';
 import 'package:bookkeeping/domain/ledger/entities/ledger_enums.dart';
 import 'package:bookkeeping/domain/ledger/import/ledger_import_models.dart';
 import 'package:bookkeeping/domain/ledger/services/ledger_import_parser.dart';
+import 'package:bookkeeping/infrastructure/import/gbk_text.dart';
 import 'package:bookkeeping/infrastructure/import/import_template_writer.dart';
 import 'package:bookkeeping/infrastructure/import/spreadsheet_reader.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -137,13 +138,131 @@ void main() {
     expect(preview.requireValue.rows[2].entry!.type, TransactionType.transfer);
     expect(preview.requireValue.rows[2].entry!.accountId, 'alipay');
     expect(preview.requireValue.rows[2].entry!.counterAccountId, 'bank');
+    expect(preview.requireValue.rows[2].entry!.createCategoryName, isNull);
+    expect(preview.requireValue.rows[2].entry!.categoryId, 'other');
     expect(preview.requireValue.rows[3].status, ImportRowStatus.skipped);
     expect(preview.requireValue.rows[3].message, '内部转入转出，已跳过');
     expect(preview.requireValue.rows[4].entry!.type, TransactionType.transfer);
     expect(preview.requireValue.rows[4].entry!.accountId, 'bank');
     expect(preview.requireValue.rows[4].entry!.counterAccountId, 'alipay');
+    expect(preview.requireValue.rows[4].entry!.createCategoryName, isNull);
+    expect(preview.requireValue.rows[4].entry!.categoryId, 'other');
     expect(preview.requireValue.rows[5].status, ImportRowStatus.skipped);
     expect(preview.requireValue.rows[5].message, '交易关闭，不计收支，已跳过');
+  });
+
+  test('parses GBK WeChat and Alipay CSV exports', () {
+    const wechat = '''
+微信支付账单明细
+交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态
+2026-12-21 12:30:00,商户消费,瑞幸咖啡,美式,支出,18.00,零钱,支付成功
+''';
+    const alipay = '''
+导出信息：
+交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态
+2026-12-21 12:30:00,餐饮美食,瑞幸咖啡,美式,支出,18.00,余额,交易成功
+''';
+
+    final wechatTable = const SpreadsheetReader().read(
+      fileName: '微信支付账单流水文件.csv',
+      bytes: GbkText.encode(wechat),
+    );
+    final wechatPreview = parser.parse(
+      fileName: '微信支付账单流水文件.csv',
+      table: wechatTable.requireValue,
+      accounts: _accounts,
+      categories: _categories,
+      now: now,
+    );
+    expect(wechatPreview.requireValue.sourceLabel, '微信支付账单');
+    expect(wechatPreview.requireValue.readyCount, 1);
+    expect(wechatPreview.requireValue.rows.single.entry!.accountId, 'wechat');
+    expect(wechatPreview.requireValue.rows.single.entry!.merchant, '瑞幸咖啡');
+    expect(wechatPreview.requireValue.rows.single.entry!.categoryId, 'food');
+
+    final alipayTable = const SpreadsheetReader().read(
+      fileName: '支付宝交易明细.csv',
+      bytes: GbkText.encode(alipay),
+    );
+    final alipayPreview = parser.parse(
+      fileName: '支付宝交易明细.csv',
+      table: alipayTable.requireValue,
+      accounts: _accounts,
+      categories: _categories,
+      now: now,
+    );
+    expect(alipayPreview.requireValue.sourceLabel, '支付宝账单');
+    expect(alipayPreview.requireValue.readyCount, 1);
+    expect(alipayPreview.requireValue.rows.single.entry!.accountId, 'alipay');
+    expect(alipayPreview.requireValue.rows.single.entry!.categoryId, 'food');
+  });
+
+  test('creates missing WeChat categories instead of falling back to 其他', () {
+    final preview = parser.parse(
+      fileName: '微信支付账单流水文件.xlsx',
+      table: const SpreadsheetTable([
+        ['交易时间', '交易类型', '交易对方', '商品', '收/支', '金额(元)', '支付方式', '当前状态'],
+        ['2026-12-20 12:30:00', '商户消费', '瑞幸咖啡', '美式', '支出', '18.00', '零钱', '支付成功'],
+        ['2026-12-20 13:00:00', '商户消费', '街角小店', '日用品', '支出', '9.00', '零钱', '支付成功'],
+        ['2026-12-20 14:00:00', '微信红包', '张三', '/', '收入', '6.66', '零钱', '已存入零钱'],
+        ['2026-12-20 15:00:00', '扫二维码付款', '李四', '收款方备注:二维码收款', '支出', '20.00', '零钱', '已转账'],
+      ]),
+      accounts: _accounts,
+      categories: _categories,
+      now: now,
+    );
+
+    expect(preview.requireValue.readyCount, 4);
+    expect(preview.requireValue.rows[0].entry!.categoryId, 'food');
+    expect(preview.requireValue.rows[0].entry!.createCategoryName, isNull);
+    expect(preview.requireValue.rows[1].message, '将新增分类「商户消费」');
+    expect(preview.requireValue.rows[1].entry!.createCategoryName, '商户消费');
+    expect(preview.requireValue.rows[2].message, '将新增分类「微信红包」');
+    expect(preview.requireValue.rows[2].entry!.createCategoryName, '微信红包');
+    expect(preview.requireValue.rows[3].message, '将新增分类「扫二维码付款」');
+    expect(preview.requireValue.rows[3].entry!.createCategoryName, '扫二维码付款');
+  });
+
+  test('creates missing Alipay categories instead of falling back to 其他', () {
+    final preview = parser.parse(
+      fileName: '支付宝交易明细.csv',
+      table: const SpreadsheetTable([
+        ['交易时间', '交易分类', '交易对方', '商品说明', '收/支', '金额', '收/付款方式', '交易状态'],
+        ['2026-12-21 12:30:00', '餐饮美食', '瑞幸咖啡', '美式', '支出', '18.00', '余额', '交易成功'],
+        ['2026-12-21 13:00:00', '保险', '平安保险', '产险保费', '支出', '88.00', '余额', '交易成功'],
+        ['2026-12-21 14:00:00', '', '街角小店', '日用品', '支出', '9.00', '余额', '交易成功'],
+      ]),
+      accounts: _accounts,
+      categories: _categories,
+      now: now,
+    );
+
+    expect(preview.requireValue.readyCount, 3);
+    expect(preview.requireValue.rows[0].entry!.categoryId, 'food');
+    expect(preview.requireValue.rows[0].entry!.createCategoryName, isNull);
+    expect(preview.requireValue.rows[1].message, '将新增分类「保险」');
+    expect(preview.requireValue.rows[1].entry!.createCategoryName, '保险');
+    expect(preview.requireValue.rows[2].message, '将新增分类「街角小店」');
+    expect(preview.requireValue.rows[2].entry!.createCategoryName, '街角小店');
+  });
+
+  test('keeps blank template categories on 其他 instead of inventing names', () {
+    final preview = parser.parse(
+      fileName: '账单.xlsx',
+      table: const SpreadsheetTable([
+        ['日期', '类型', '金额', '分类', '支付方式', '商户'],
+        ['2026-12-21', '支出', '16.00', '', '微信', '便利店'],
+        ['2026-12-21', '支出', '18.00', '保险', '微信', '平安保险'],
+      ]),
+      accounts: _accounts,
+      categories: _categories,
+      now: now,
+    );
+
+    expect(preview.requireValue.rows[0].entry!.categoryId, 'other');
+    expect(preview.requireValue.rows[0].entry!.createCategoryName, isNull);
+    expect(preview.requireValue.rows[1].message, '将新增分类「保险」');
+    expect(preview.requireValue.rows[1].entry!.createCategoryName, '保险');
   });
 
   test('parses WeChat Excel export without order id', () {

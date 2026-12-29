@@ -13,7 +13,10 @@ import '../../domain/chat/ports/assistant_profile_store.dart';
 import '../../domain/chat/ports/chat_faq_store.dart';
 import '../../domain/chat/ports/chat_history_store.dart';
 import '../../domain/chat/ports/chat_skill_store.dart';
+import '../../domain/ledger/ports/category_budget_store.dart';
+import '../../domain/ledger/entities/recurring_rule.dart';
 import '../../domain/ledger/repositories/ledger_repository.dart';
+import '../../domain/ledger/repositories/recurring_rule_repository.dart';
 import '../../domain/migration/ledger_backup.dart';
 import '../../infrastructure/migration/ledger_backup_codec.dart';
 import '../../infrastructure/settings/budget_store.dart';
@@ -29,6 +32,8 @@ class ExportLedgerBackup {
     ChatSkillStore? skillStore,
     ChatHistoryStore? historyStore,
     ModelCatalogCache? catalogCache,
+    RecurringRuleRepository? recurringRules,
+    CategoryBudgetStore? categoryBudgets,
     LedgerBackupCodec? codec,
   })  : _repository = repository,
         _budgetStore = budgetStore,
@@ -39,6 +44,8 @@ class ExportLedgerBackup {
         _skillStore = skillStore,
         _historyStore = historyStore,
         _catalogCache = catalogCache,
+        _recurringRules = recurringRules,
+        _categoryBudgets = categoryBudgets,
         _codec = codec ?? const LedgerBackupCodec();
 
   final LedgerRepository _repository;
@@ -50,6 +57,8 @@ class ExportLedgerBackup {
   final ChatSkillStore? _skillStore;
   final ChatHistoryStore? _historyStore;
   final ModelCatalogCache? _catalogCache;
+  final RecurringRuleRepository? _recurringRules;
+  final CategoryBudgetStore? _categoryBudgets;
   final LedgerBackupCodec _codec;
 
   bool get _includesAppData =>
@@ -81,6 +90,8 @@ class ExportLedgerBackup {
         drafts: await _repository.listDrafts(),
         merchantMemory: await _repository.listMerchantMemory(),
         importBatches: await _repository.listImportBatches(),
+        recurringRules: _recurringRules == null ? const [] : await _recurringRules.list(),
+        categoryBudgets: _categoryBudgets == null ? const {} : await _categoryBudgets.load(),
         includesAppData: _includesAppData,
         assistantName: _includesAppData
             ? (await _assistantStore!.load()).name
@@ -130,6 +141,8 @@ class RestoreLedgerBackup {
     ChatSkillStore? skillStore,
     ChatHistoryStore? historyStore,
     ModelCatalogCache? catalogCache,
+    RecurringRuleRepository? recurringRules,
+    CategoryBudgetStore? categoryBudgets,
   })  : _repository = repository,
         _budgetStore = budgetStore,
         _settingsStore = settingsStore,
@@ -137,7 +150,9 @@ class RestoreLedgerBackup {
         _faqStore = faqStore,
         _skillStore = skillStore,
         _historyStore = historyStore,
-        _catalogCache = catalogCache;
+        _catalogCache = catalogCache,
+        _recurringRules = recurringRules,
+        _categoryBudgets = categoryBudgets;
 
   final LedgerRepository _repository;
   final BudgetStore _budgetStore;
@@ -147,6 +162,8 @@ class RestoreLedgerBackup {
   final ChatSkillStore? _skillStore;
   final ChatHistoryStore? _historyStore;
   final ModelCatalogCache? _catalogCache;
+  final RecurringRuleRepository? _recurringRules;
+  final CategoryBudgetStore? _categoryBudgets;
 
   bool get _canRestoreAppData =>
       _assistantStore != null &&
@@ -164,6 +181,8 @@ class RestoreLedgerBackup {
     final previousBatches = await _repository.listImportBatches();
     final previousBudget = await _budgetStore.loadMonthlyFen();
     final previousSettings = await _settingsStore.load();
+    final previousRules = _recurringRules == null ? const <RecurringRule>[] : await _recurringRules.list();
+    final previousCategoryBudgets = _categoryBudgets == null ? const <String, int>{} : await _categoryBudgets.load();
     final restoreAppData = backup.includesAppData && _canRestoreAppData;
     final previousAssistant = restoreAppData ? await _assistantStore!.load() : null;
     final previousFaqs = restoreAppData ? await _faqStore!.load() : null;
@@ -182,6 +201,8 @@ class RestoreLedgerBackup {
       );
       ledgerReplaced = true;
       await _budgetStore.saveMonthlyFen(backup.budgetFen);
+      await _recurringRules?.replaceAll(backup.recurringRules);
+      await _categoryBudgets?.save(backup.categoryBudgets);
       await _settingsStore.save(
         ModelSettings(
           enabled: backup.modelSettings.enabled,
@@ -219,6 +240,8 @@ class RestoreLedgerBackup {
         );
         await _budgetStore.saveMonthlyFen(previousBudget);
         await _settingsStore.save(previousSettings);
+        await _recurringRules?.replaceAll(previousRules);
+        await _categoryBudgets?.save(previousCategoryBudgets);
         if (restoreAppData) {
           await _assistantStore!.save(previousAssistant!);
           await _faqStore!.save(previousFaqs!);

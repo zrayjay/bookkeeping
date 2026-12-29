@@ -101,9 +101,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('改支付方式'));
     await tester.pumpAndSettle();
+    expect(find.text('下一步'), findsNothing);
     await tester.tap(find.text('微信'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
     expect(find.textContaining('将 1 笔改到 微信'), findsOneWidget);
     await tester.tap(find.text('确认'));
@@ -205,6 +204,21 @@ void main() {
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
     expect(find.textContaining('将 1 笔改到 工资'), findsOneWidget);
+  });
+
+  testWidgets('custom date range is picked in one sheet', (tester) async {
+    final repo = await seededRepo();
+    await pumpManage(tester, repo);
+
+    await tester.tap(find.text('自定义'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择日期范围'), findsOneWidget);
+    expect(find.text('选择日期'), findsNothing);
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择日期范围'), findsNothing);
+    expect(find.text('美团外卖'), findsOneWidget);
+    expect(find.text('公司'), findsOneWidget);
   });
 
   testWidgets('system back exits manage-page selection first', (tester) async {

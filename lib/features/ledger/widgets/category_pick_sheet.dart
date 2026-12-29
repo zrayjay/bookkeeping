@@ -32,6 +32,7 @@ class _CategoryPickSheetState extends State<CategoryPickSheet> {
   Widget build(BuildContext context) {
     return AppSheetScaffold(
       title: '选择分类',
+      scrollable: true,
       footer: Column(
         children: [
           SwitchListTile(

@@ -36,38 +36,28 @@ class _ChatFaqsPageState extends ConsumerState<ChatFaqsPage> {
     }
   }
 
-  Future<void> _openActions(ChatFaq faq) async {
-    final action = await showAppActionSheet<String>(
-      context: context,
-      title: faq.text,
-      items: const [
-        AppActionSheetItem(value: 'edit', label: '修改', icon: Icons.edit_rounded),
-        AppActionSheetItem(value: 'delete', label: '删除', icon: Icons.delete_outline_rounded, destructive: true),
-      ],
-    );
-    if (!mounted || action == null) return;
-    switch (action) {
-      case 'edit':
-        final saved = await _edit(faq);
-        if (saved && mounted) {
-          ref.read(chatFaqTickProvider.notifier).bump();
-        }
-      case 'delete':
-        await showAppConfirmDialog(
-          context: context,
-          title: '删除这条常见问题？',
-          message: '删除后，聊天输入框上方将不再显示它。',
-          confirmLabel: '删除',
-          destructive: true,
-          onConfirm: () async {
-            final result = await ref.read(deleteChatFaqProvider).call(faq.id);
-            if (result.isFailure) {
-              throw result.failure;
-            }
-            ref.read(chatFaqTickProvider.notifier).bump();
-          },
-        );
+  Future<void> _editFaq(ChatFaq faq) async {
+    final saved = await _edit(faq);
+    if (saved && mounted) {
+      ref.read(chatFaqTickProvider.notifier).bump();
     }
+  }
+
+  Future<void> _delete(ChatFaq faq) async {
+    await showAppConfirmDialog(
+      context: context,
+      title: '删除这条常见问题？',
+      message: '删除后，聊天输入框上方将不再显示它。',
+      confirmLabel: '删除',
+      destructive: true,
+      onConfirm: () async {
+        final result = await ref.read(deleteChatFaqProvider).call(faq.id);
+        if (result.isFailure) {
+          throw result.failure;
+        }
+        ref.read(chatFaqTickProvider.notifier).bump();
+      },
+    );
   }
 
   Future<bool> _edit([ChatFaq? faq]) async {
@@ -123,11 +113,6 @@ class _ChatFaqsPageState extends ConsumerState<ChatFaqsPage> {
             tooltip: '恢复默认',
             onPressed: _reset,
             icon: const Icon(Icons.restart_alt_rounded),
-          ),
-          IconButton(
-            tooltip: '新增问题',
-            onPressed: _add,
-            icon: const Icon(Icons.add_rounded),
           ),
         ],
       ),
@@ -188,44 +173,152 @@ class _ChatFaqsPageState extends ConsumerState<ChatFaqsPage> {
       },
       itemBuilder: (context, index) {
         final faq = faqs[index];
-        return Padding(
+        return _FaqManageTile(
           key: ValueKey(faq.id),
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Material(
-            color: AppTheme.surface,
-            borderRadius: BorderRadius.circular(20),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(faq.text, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 4),
-                        const Text('长按拖动可调整顺序', style: TextStyle(fontSize: 11, color: AppTheme.muted)),
-                      ],
-                    ),
-                  ),
-                  ReorderableDelayedDragStartListener(
-                    index: index,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                      child: Icon(Icons.drag_indicator_rounded, color: AppTheme.muted),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '更多',
-                    onPressed: () => _openActions(faq),
-                    icon: const Icon(Icons.more_horiz_rounded),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          faq: faq,
+          index: index,
+          onEdit: () => _editFaq(faq),
+          onDelete: () => _delete(faq),
         );
       },
+    );
+  }
+}
+
+class _FaqManageTile extends StatefulWidget {
+  const _FaqManageTile({
+    super.key,
+    required this.faq,
+    required this.index,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final ChatFaq faq;
+  final int index;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  State<_FaqManageTile> createState() => _FaqManageTileState();
+}
+
+class _FaqManageTileState extends State<_FaqManageTile> {
+  static const _actionWidth = 88.0;
+  double _offset = 0;
+
+  bool get _open => _offset <= -_actionWidth + 0.5;
+
+  void _close() {
+    if (_offset == 0) return;
+    setState(() => _offset = 0);
+  }
+
+  void _handleEdit() {
+    if (_open) {
+      _close();
+      return;
+    }
+    widget.onEdit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Stack(
+          children: [
+            if (_offset < 0)
+              Positioned.fill(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: SizedBox(
+                    width: _actionWidth,
+                    child: Material(
+                      color: AppTheme.expense,
+                      child: InkWell(
+                        onTap: () {
+                          _close();
+                          widget.onDelete();
+                        },
+                        child: const Center(
+                          child: Text(
+                            '删除',
+                            style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            GestureDetector(
+              onHorizontalDragUpdate: (details) {
+                setState(() {
+                  _offset = (_offset + details.delta.dx).clamp(-_actionWidth, 0);
+                });
+              },
+              onHorizontalDragEnd: (details) {
+                final shouldOpen = _offset < -_actionWidth / 2 || (details.primaryVelocity ?? 0) < -240;
+                setState(() => _offset = shouldOpen ? -_actionWidth : 0);
+              },
+              child: Transform.translate(
+                offset: Offset(_offset, 0),
+                child: Material(
+                  color: AppTheme.surface,
+                  child: InkWell(
+                    onTap: _handleEdit,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: '删除常见问题',
+                            onPressed: widget.onDelete,
+                            visualDensity: VisualDensity.compact,
+                            icon: Container(
+                              width: 22,
+                              height: 22,
+                              decoration: const BoxDecoration(
+                                color: AppTheme.expense,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.remove, color: Colors.white, size: 16),
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(widget.faq.text, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                const SizedBox(height: 4),
+                                const Text('长按拖动可调整顺序', style: TextStyle(fontSize: 11, color: AppTheme.muted)),
+                              ],
+                            ),
+                          ),
+                          ReorderableDelayedDragStartListener(
+                            index: widget.index,
+                            child: Semantics(
+                              label: '长按拖动排序',
+                              button: true,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                child: Icon(Icons.drag_indicator_rounded, color: AppTheme.muted),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

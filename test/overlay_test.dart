@@ -89,6 +89,42 @@ void main() {
     expect(find.text('${today.day}'), findsWidgets);
   });
 
+  testWidgets('date range picker sheet edits start and end in one overlay', (
+    tester,
+  ) async {
+    final today = DateTime.now();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () {
+              showDateRangePickerSheet(
+                context,
+                from: DateTime(today.year, today.month, 1),
+                to: DateTime(today.year, today.month, today.day),
+                firstDate: DateTime(2020),
+                lastDate: DateTime(today.year, today.month, today.day),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择日期范围'), findsOneWidget);
+    expect(find.text('开始'), findsOneWidget);
+    expect(find.text('结束'), findsOneWidget);
+    expect(find.text('确定'), findsOneWidget);
+    expect(find.byType(DatePickerDialog), findsNothing);
+    await tester.tap(find.text('结束'));
+    await tester.pumpAndSettle();
+    expect(find.text('${today.day}'), findsWidgets);
+  });
+
   testWidgets('overlay buttons keep long labels on one line', (tester) async {
     tester.view.physicalSize = const Size(960, 1920);
     tester.view.devicePixelRatio = 3;

@@ -164,8 +164,8 @@ void main() {
       catalog: catalog,
     );
 
-    await tester.tap(find.byTooltip('更多'));
-    await tester.pumpAndSettle();
+    expect(find.byTooltip('更多'), findsNothing);
+    await reveal(tester, find.text('清除模型缓存'));
     await tester.tap(find.text('清除模型缓存'));
     await tester.pumpAndSettle();
     expect(find.text('会删除本机保存的模型列表。当前已选模型和 API Key 会保留，下次切换模型时会重新获取。'), findsOneWidget);

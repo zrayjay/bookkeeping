@@ -54,6 +54,13 @@ class LedgerChatQuery {
     );
   }
 
+  Future<String?> accountError(ChatQuerySpec spec) async {
+    if (spec.account.trim().isEmpty) return null;
+    final ids = await _accountIdsFor(spec.account);
+    if (ids.isEmpty) return '没有找到支付方式 ${spec.account}';
+    return null;
+  }
+
   Future<List<LedgerTransaction>> match(ChatQuerySpec spec, {String amountYuan = ''}) async {
     return _matchInRange(spec, rangeFor(spec, _clock.now()), amountYuan: amountYuan);
   }
@@ -66,6 +73,10 @@ class LedgerChatQuery {
     final transactions = await _repository.listTransactions();
     final categories = await _repository.listCategories();
     final categoryNames = {for (final item in categories) item.id: item.name};
+    final accountIds = await _accountIdsFor(spec.account);
+    if (spec.account.isNotEmpty && accountIds.isEmpty) {
+      return const [];
+    }
     final bounds = amountBounds(spec, amountYuan: amountYuan);
     if (bounds.error != null) {
       return const [];
@@ -87,6 +98,11 @@ class LedgerChatQuery {
         }
       }
       if (spec.merchant.isNotEmpty && !tx.merchant.contains(spec.merchant)) {
+        return false;
+      }
+      if (accountIds.isNotEmpty &&
+          !accountIds.contains(tx.accountId) &&
+          (tx.counterAccountId == null || !accountIds.contains(tx.counterAccountId))) {
         return false;
       }
       return true;
@@ -240,8 +256,9 @@ class LedgerChatQuery {
     };
     final category = spec.category.isEmpty ? '' : spec.category;
     final merchant = spec.merchant.isEmpty ? '' : spec.merchant;
+    final account = spec.account.isEmpty ? '' : spec.account;
     final amount = _amountTitle(spec);
-    return '$scope$category$merchant$amount收支';
+    return '$scope$account$category$merchant$amount收支';
   }
 
   String _amountTitle(ChatQuerySpec spec) {
@@ -268,6 +285,17 @@ class LedgerChatQuery {
         .replaceAll('块', '')
         .replaceAll('元', '')
         .trim();
+  }
+
+  Future<Set<String>> _accountIdsFor(String raw) async {
+    final text = raw.trim();
+    if (text.isEmpty) return {};
+    final accounts = await _repository.listAccounts();
+    return {
+      for (final account in accounts)
+        if (account.id == text || account.name == text || account.name.contains(text) || text.contains(account.name))
+          account.id,
+    };
   }
 
   int expenseContribution(LedgerTransaction tx) {

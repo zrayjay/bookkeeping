@@ -15,6 +15,8 @@ import 'package:bookkeeping/features/settings/migration_page.dart';
 import 'package:bookkeeping/infrastructure/migration/ledger_backup_codec.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_assistant_profile_store.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_budget_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_category_budget_store.dart';
+import 'package:bookkeeping/infrastructure/testing/in_memory_recurring_rule_repository.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_chat_faq_store.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_chat_history_store.dart';
 import 'package:bookkeeping/infrastructure/testing/in_memory_chat_skill_store.dart';
@@ -309,6 +311,8 @@ void main() {
           modelCatalogCacheProvider.overrideWithValue(target.catalog),
           backupFilePickerProvider.overrideWithValue(_FakeBackupPicker(bytes)),
           clockProvider.overrideWithValue(clock),
+          recurringRuleRepositoryProvider.overrideWithValue(InMemoryRecurringRuleRepository()),
+          categoryBudgetStoreProvider.overrideWithValue(InMemoryCategoryBudgetStore()),
         ],
         child: MaterialApp(
           theme: AppTheme.light(),

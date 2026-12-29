@@ -184,7 +184,7 @@ void main() {
     final decoded = codec.decode(bytes).requireValue;
     expect(decoded.modelSettings.apiKey, isEmpty);
     expect(decoded.modelSettings.model, 'demo');
-    expect(decoded.appVersion, '1.0.0');
+    expect(decoded.appVersion, '0.0.1');
   });
 
   test('export file name uses local timestamp', () {

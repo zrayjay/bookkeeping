@@ -45,7 +45,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('1.0.0'), findsOneWidget);
+    expect(find.text('0.0.1'), findsOneWidget);
     expect(find.text('发现新版本 1.1.0，可以下载安装'), findsOneWidget);
     expect(find.text('下载并安装'), findsOneWidget);
     expect(find.text('增加版本更新'), findsOneWidget);

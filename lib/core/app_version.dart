@@ -1,5 +1,5 @@
 class AppVersion {
-  static const current = '1.0.0';
+  static const current = '0.0.1';
   static const githubOwner = 'zrayjay';
   static const githubRepo = 'bookkeeping';
 

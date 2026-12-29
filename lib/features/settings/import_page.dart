@@ -12,6 +12,7 @@ import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_toast.dart';
 import '../../core/logging/app_log.dart';
+import '../../core/money/privacy_money.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/ledger/import/ledger_import_models.dart';
 import '../../domain/ledger/import/ledger_import_schema.dart';
@@ -32,7 +33,8 @@ enum _ImportSource { wechat, alipay, template }
 
 enum _PreviewFilter { all, ready, skipped, error }
 
-class _ImportPageState extends ConsumerState<ImportPage> {
+class _ImportPageState extends ConsumerState<ImportPage>
+    with WidgetsBindingObserver {
   ImportPreview? _preview;
   String? _error;
   bool _picking = false;
@@ -41,14 +43,47 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   _ImportSource? _pickingSource;
   _PreviewFilter _filter = _PreviewFilter.all;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _clearSharing();
+    }
+  }
+
+  void _clearSharing() {
+    if (!_sharing || !mounted) return;
+    setState(() => _sharing = false);
+  }
+
   List<ImportPreviewRow> get _visibleRows {
     final preview = _preview;
     if (preview == null) return const [];
     return switch (_filter) {
       _PreviewFilter.all => preview.rows,
-      _PreviewFilter.ready => preview.rows.where((row) => row.status == ImportRowStatus.ready).toList(),
-      _PreviewFilter.skipped => preview.rows.where((row) => row.status == ImportRowStatus.skipped).toList(),
-      _PreviewFilter.error => preview.rows.where((row) => row.status == ImportRowStatus.error).toList(),
+      _PreviewFilter.ready =>
+        preview.rows
+            .where((row) => row.status == ImportRowStatus.ready)
+            .toList(),
+      _PreviewFilter.skipped =>
+        preview.rows
+            .where((row) => row.status == ImportRowStatus.skipped)
+            .toList(),
+      _PreviewFilter.error =>
+        preview.rows
+            .where((row) => row.status == ImportRowStatus.error)
+            .toList(),
     };
   }
 
@@ -63,15 +98,26 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           children: [
-            const Text('选择导入来源', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const Text(
+              '选择导入来源',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
             const SizedBox(height: 8),
             const Text(
               '微信、支付宝请直接选择官方导出的 Excel 或 CSV。自己整理的表格用模板导入。',
-              style: TextStyle(fontSize: 12, color: AppTheme.secondary, height: 1.45),
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.secondary,
+                height: 1.45,
+              ),
             ),
             const SizedBox(height: 12),
             _SourceCard(
-              mark: accountIconGlyphForKey('wechat', size: 24, color: const Color(0xFF07C160)),
+              mark: accountIconGlyphForKey(
+                'wechat',
+                size: 24,
+                color: const Color(0xFF07C160),
+              ),
               tint: const Color(0xFF07C160),
               title: '导入微信账单',
               subtitle: '微信 → 我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单',
@@ -80,7 +126,11 @@ class _ImportPageState extends ConsumerState<ImportPage> {
             ),
             const SizedBox(height: 10),
             _SourceCard(
-              mark: accountIconGlyphForKey('alipay', size: 24, color: const Color(0xFF1677FF)),
+              mark: accountIconGlyphForKey(
+                'alipay',
+                size: 24,
+                color: const Color(0xFF1677FF),
+              ),
               tint: const Color(0xFF1677FF),
               title: '导入支付宝账单',
               subtitle: '支付宝 → 我的 → 账单 → 右上角更多 → 开具交易流水证明',
@@ -98,7 +148,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
             ),
             if (_error != null) ...[
               const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: AppTheme.expense, height: 1.4)),
+              Text(
+                _error!,
+                style: const TextStyle(color: AppTheme.expense, height: 1.4),
+              ),
             ],
             if (_preview != null) ...[
               const SizedBox(height: 16),
@@ -113,7 +166,9 @@ class _ImportPageState extends ConsumerState<ImportPage> {
               ..._visibleRows.map((row) => _PreviewTile(row: row)),
               const SizedBox(height: 16),
               AppButton(
-                label: _preview!.readyCount == 0 ? '没有可导入的账单' : '导入 ${_preview!.readyCount} 笔',
+                label: _preview!.readyCount == 0
+                    ? '没有可导入的账单'
+                    : '导入 ${_preview!.readyCount} 笔',
                 filled: true,
                 expand: true,
                 loading: _importing,
@@ -121,7 +176,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
               ),
             ],
             const SizedBox(height: 12),
-            _GuideCard(onShare: _sharing ? null : _shareTemplate, sharing: _sharing),
+            _GuideCard(
+              onShare: _sharing ? null : _shareTemplate,
+              sharing: _sharing,
+            ),
           ],
         ),
       ),
@@ -129,6 +187,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 
   Future<void> _shareTemplate() async {
+    if (_sharing) return;
     setState(() => _sharing = true);
     final origin = shareSheetOrigin(context);
     try {
@@ -140,7 +199,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         [
           XFile(
             file.path,
-            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            mimeType:
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             name: LedgerImportSchema.templateFileName,
           ),
         ],
@@ -152,7 +212,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       if (!mounted) return;
       showAppToast(context, '模板分享失败，请稍后重试', tone: AppToastTone.error);
     } finally {
-      if (mounted) setState(() => _sharing = false);
+      _clearSharing();
     }
   }
 
@@ -168,7 +228,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         _picking = true;
         _pickingSource = source;
       });
-      final table = const SpreadsheetReader().read(fileName: picked.name, bytes: picked.bytes);
+      final table = const SpreadsheetReader().read(
+        fileName: picked.name,
+        bytes: picked.bytes,
+      );
       if (table.isFailure) {
         setState(() {
           _preview = null;
@@ -176,10 +239,9 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         });
         return;
       }
-      final preview = await ref.read(previewLedgerImportProvider).call(
-            fileName: picked.name,
-            table: table.requireValue,
-          );
+      final preview = await ref
+          .read(previewLedgerImportProvider)
+          .call(fileName: picked.name, table: table.requireValue);
       if (!mounted) return;
       if (preview.isFailure) {
         setState(() {
@@ -188,7 +250,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         });
         return;
       }
-      final mismatch = _sourceMismatch(source, preview.requireValue.sourceLabel);
+      final mismatch = _sourceMismatch(
+        source,
+        preview.requireValue.sourceLabel,
+      );
       if (mismatch != null) {
         setState(() {
           _preview = null;
@@ -216,8 +281,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
 
   String? _sourceMismatch(_ImportSource source, String sourceLabel) {
     return switch (source) {
-      _ImportSource.wechat when sourceLabel != '微信支付账单' => '这不是微信账单。请选择微信支付导出的 Excel 或 CSV。',
-      _ImportSource.alipay when sourceLabel != '支付宝账单' => '这不是支付宝账单。请选择支付宝导出的 Excel 或 CSV。',
+      _ImportSource.wechat when sourceLabel != '微信支付账单' =>
+        '这不是微信账单。请选择微信支付导出的 Excel 或 CSV。',
+      _ImportSource.alipay when sourceLabel != '支付宝账单' =>
+        '这不是支付宝账单。请选择支付宝导出的 Excel 或 CSV。',
       _ => null,
     };
   }
@@ -253,7 +320,9 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       );
       if (!mounted) return;
       if (action == ImportSuccessAction.undo) {
-        final snapshot = await ref.read(getImportBatchSnapshotProvider).call(value.batchId!);
+        final snapshot = await ref
+            .read(getImportBatchSnapshotProvider)
+            .call(value.batchId!);
         if (!mounted) return;
         if (snapshot == null) {
           showAppToast(context, '找不到这次导入', tone: AppToastTone.error);
@@ -269,7 +338,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       if (action == ImportSuccessAction.view) {
         await navigator.pushReplacement(
           MaterialPageRoute<void>(
-            builder: (_) => LedgerManagePage(initialImportBatchId: value.batchId),
+            builder: (_) =>
+                LedgerManagePage(initialImportBatchId: value.batchId),
           ),
         );
       } else {
@@ -335,9 +405,22 @@ class _SourceCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                     const SizedBox(height: 4),
-                    Text(subtitle, style: const TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.4)),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.muted,
+                        height: 1.4,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -366,11 +449,18 @@ class _GuideCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Excel 表格怎么填', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const Text(
+              'Excel 表格怎么填',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
             const SizedBox(height: 8),
             const Text(
               '第一行保持表头。必填：日期、类型、金额。类型填支出、收入、转账或退款。金额用元，例如 28.00。',
-              style: TextStyle(fontSize: 12, color: AppTheme.secondary, height: 1.45),
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.secondary,
+                height: 1.45,
+              ),
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -379,19 +469,32 @@ class _GuideCard extends StatelessWidget {
               children: [
                 for (final header in LedgerImportSchema.headers)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: AppTheme.chip,
                       borderRadius: BorderRadius.circular(999),
                     ),
-                    child: Text(header, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                    child: Text(
+                      header,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
               ],
             ),
             const SizedBox(height: 12),
             const Text(
               '分类、支付方式可留空。没有的分类会在导入时自动新增。旧表格里的账户列也可以导入。微信、支付宝导出的 Excel 或 CSV 可直接导入。交易关闭不计入收支，重复账单会自动跳过。',
-              style: TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.4),
+              style: TextStyle(
+                fontSize: 11,
+                color: AppTheme.muted,
+                height: 1.4,
+              ),
             ),
             const SizedBox(height: 12),
             AppButton(
@@ -430,12 +533,25 @@ class _PreviewSummary extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(preview.fileName, style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(
+              preview.fileName,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
             const SizedBox(height: 4),
-            Text('识别为${preview.sourceLabel}', style: const TextStyle(fontSize: 11, color: AppTheme.muted)),
+            Text(
+              '识别为${preview.sourceLabel}',
+              style: const TextStyle(fontSize: 11, color: AppTheme.muted),
+            ),
             if (preview.notice != null) ...[
               const SizedBox(height: 8),
-              Text(preview.notice!, style: const TextStyle(fontSize: 11, color: AppTheme.copper, height: 1.4)),
+              Text(
+                preview.notice!,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppTheme.copper,
+                  height: 1.4,
+                ),
+              ),
             ],
             const SizedBox(height: 10),
             Row(
@@ -494,14 +610,26 @@ class _Stat extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: BoxDecoration(
-            color: selected ? color.withValues(alpha: 0.12) : Colors.transparent,
+            color: selected
+                ? color.withValues(alpha: 0.12)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(14),
           ),
           child: Column(
             children: [
-              Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color)),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
               const SizedBox(height: 2),
-              Text(label, style: const TextStyle(fontSize: 11, color: AppTheme.muted)),
+              Text(
+                label,
+                style: const TextStyle(fontSize: 11, color: AppTheme.muted),
+              ),
             ],
           ),
         ),
@@ -510,13 +638,14 @@ class _Stat extends StatelessWidget {
   }
 }
 
-class _PreviewTile extends StatelessWidget {
+class _PreviewTile extends ConsumerWidget {
   const _PreviewTile({required this.row});
 
   final ImportPreviewRow row;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hideAmounts = ref.watch(privacyHiddenProvider);
     final color = switch (row.status) {
       ImportRowStatus.ready => AppTheme.income,
       ImportRowStatus.skipped => AppTheme.copper,
@@ -539,9 +668,19 @@ class _PreviewTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Text('第 ${row.lineNumber} 行', style: const TextStyle(fontSize: 11, color: AppTheme.muted)),
+                  Text(
+                    '第 ${row.lineNumber} 行',
+                    style: const TextStyle(fontSize: 11, color: AppTheme.muted),
+                  ),
                   const Spacer(),
-                  Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: color,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -549,12 +688,16 @@ class _PreviewTile extends StatelessWidget {
                 [
                   if (row.typeLabel.isNotEmpty) row.typeLabel,
                   if (row.merchant.isNotEmpty) row.merchant,
-                  if (row.amountText.isNotEmpty) row.amountText,
+                  if (row.amountText.isNotEmpty)
+                    privacyText(row.amountText, hidden: hideAmounts),
                 ].join(' · '),
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 4),
-              Text(row.message, style: const TextStyle(fontSize: 11, color: AppTheme.secondary)),
+              Text(
+                privacyText(row.message, hidden: hideAmounts),
+                style: const TextStyle(fontSize: 11, color: AppTheme.secondary),
+              ),
             ],
           ),
         ),

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:crypto/crypto.dart';
@@ -40,6 +41,7 @@ class _AppShellState extends ConsumerState<AppShell>
   static const _tabBarHeight = 64.0;
   static const _tabBarSide = 16.0;
   static const _tabBarFloat = 10.0;
+  static const _tabBarSafeOverlap = 8.0;
 
   int _index = 0;
   bool _capturing = false;
@@ -366,7 +368,9 @@ class _AppShellState extends ConsumerState<AppShell>
     final pendingCount = ref.watch(draftsProvider).asData?.value.length ?? 0;
     final modelReady = ref.watch(modelSettingsProvider).asData?.value.isReady == true;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final tabBarBottom = bottomInset + _tabBarFloat;
+    final tabBarBottom = bottomInset <= 0
+        ? _tabBarFloat
+        : math.max(_tabBarFloat, bottomInset - _tabBarSafeOverlap);
     final pages = [
       HomePage(
         pendingCount: pendingCount,
@@ -375,6 +379,13 @@ class _AppShellState extends ConsumerState<AppShell>
           Navigator.of(context).push(
             MaterialPageRoute<void>(builder: (_) => const InboxPage()),
           );
+        },
+        onOpenAnalysis: (type) {
+          ref.read(analysisLaunchProvider.notifier).open(
+                month: ref.read(selectedMonthProvider),
+                type: type,
+              );
+          setState(() => _index = 1);
         },
       ),
       ChartsPage(
@@ -416,14 +427,17 @@ class _AppShellState extends ConsumerState<AppShell>
                   left: _tabBarSide,
                   right: _tabBarSide,
                   bottom: tabBarBottom,
-                  child: _AppTabBar(
-                    index: _index,
-                    pendingCount: pendingCount,
-                    height: _tabBarHeight,
-                    menuOpen: _menuOpen,
-                    capturing: _capturing,
-                    onSelect: _selectTab,
-                    onCenterTap: _capturing ? null : _toggleMenu,
+                  child: KeyedSubtree(
+                    key: const Key('app-tab-bar'),
+                    child: _AppTabBar(
+                      index: _index,
+                      pendingCount: pendingCount,
+                      height: _tabBarHeight,
+                      menuOpen: _menuOpen,
+                      capturing: _capturing,
+                      onSelect: _selectTab,
+                      onCenterTap: _capturing ? null : _toggleMenu,
+                    ),
                   ),
                 ),
                 if (_menuController.value > 0)

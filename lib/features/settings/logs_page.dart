@@ -7,6 +7,7 @@ import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_toast.dart';
+import '../../core/money/privacy_money.dart';
 import '../../core/logging/log_entry.dart';
 import '../../core/logging/log_level.dart';
 import '../../core/logging/log_limits.dart';
@@ -25,6 +26,7 @@ class _LogsPageState extends ConsumerState<LogsPage> {
   @override
   Widget build(BuildContext context) {
     final logs = ref.watch(logsProvider);
+    final hideAmounts = ref.watch(privacyHiddenProvider);
     return Scaffold(
       backgroundColor: AppTheme.canvas,
       appBar: AppBar(
@@ -42,11 +44,14 @@ class _LogsPageState extends ConsumerState<LogsPage> {
           ),
         ],
       ),
-      body: _buildBody(logs),
+      body: _buildBody(logs, hideAmounts: hideAmounts),
     );
   }
 
-  Widget _buildBody(AsyncValue<List<LogEntry>> logs) {
+  Widget _buildBody(
+    AsyncValue<List<LogEntry>> logs, {
+    required bool hideAmounts,
+  }) {
     if (logs.hasError && !logs.hasValue) {
       return AppError(
         message: '${logs.error}',
@@ -56,7 +61,9 @@ class _LogsPageState extends ConsumerState<LogsPage> {
     if (!logs.hasValue) {
       return const SkeletonList();
     }
-    final items = logs.requireValue.where((item) => _level == null || item.level == _level).toList();
+    final items = logs.requireValue
+        .where((item) => _level == null || item.level == _level)
+        .toList();
     return Column(
       children: [
         Padding(
@@ -66,13 +73,21 @@ class _LogsPageState extends ConsumerState<LogsPage> {
             children: [
               Text(
                 '只保留最近 ${LogLimits.maxLines} 条，文件不超过 ${LogLimits.maxFileBytes ~/ 1024} KB。超出后会丢掉最旧记录。',
-                style: const TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.4),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppTheme.muted,
+                  height: 1.4,
+                ),
               ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 children: [
-                  _FilterChip(label: '全部', selected: _level == null, onTap: () => setState(() => _level = null)),
+                  _FilterChip(
+                    label: '全部',
+                    selected: _level == null,
+                    onTap: () => setState(() => _level = null),
+                  ),
                   _FilterChip(
                     label: '信息',
                     selected: _level == LogLevel.info,
@@ -104,7 +119,8 @@ class _LogsPageState extends ConsumerState<LogsPage> {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
                   itemCount: items.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) => _LogTile(entry: items[index]),
+                  itemBuilder: (context, index) =>
+                      _LogTile(entry: items[index], hideAmounts: hideAmounts),
                 ),
         ),
       ],
@@ -156,9 +172,10 @@ class _FilterChip extends StatelessWidget {
 }
 
 class _LogTile extends StatelessWidget {
-  const _LogTile({required this.entry});
+  const _LogTile({required this.entry, required this.hideAmounts});
 
   final LogEntry entry;
+  final bool hideAmounts;
 
   @override
   Widget build(BuildContext context) {
@@ -178,14 +195,21 @@ class _LogTile extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
                     entry.level.label,
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color),
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: color,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -202,14 +226,25 @@ class _LogTile extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Text(entry.message, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.ink)),
+            Text(
+              privacyText(entry.message, hidden: hideAmounts),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.ink,
+              ),
+            ),
             if (entry.detail != null && entry.detail!.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
-                entry.detail!,
+                privacyText(entry.detail!, hidden: hideAmounts),
                 maxLines: 6,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, color: AppTheme.secondary, height: 1.35),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppTheme.secondary,
+                  height: 1.35,
+                ),
               ),
             ],
           ],

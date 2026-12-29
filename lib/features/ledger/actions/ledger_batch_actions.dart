@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/di/providers.dart';
 import '../../../app/widgets/app_overlays.dart';
 import '../../../app/widgets/app_toast.dart';
+import '../../../core/money/privacy_money.dart';
 import '../../../application/ledger/reaccount_transactions.dart';
 import '../../../application/ledger/recategorize_transactions.dart';
 import '../../../domain/ledger/entities/account.dart';
@@ -25,9 +26,8 @@ abstract class LedgerBatchAction {
 }
 
 class DeleteLedgerBatchAction implements LedgerBatchAction {
-  const DeleteLedgerBatchAction({
-    LedgerBatchSummarizer? summarizer,
-  }) : _summarizer = summarizer ?? const LedgerBatchSummarizer();
+  const DeleteLedgerBatchAction({LedgerBatchSummarizer? summarizer})
+    : _summarizer = summarizer ?? const LedgerBatchSummarizer();
 
   final LedgerBatchSummarizer _summarizer;
 
@@ -39,6 +39,7 @@ class DeleteLedgerBatchAction implements LedgerBatchAction {
   }) async {
     if (items.isEmpty) return false;
     final summary = _summarizer.summarize(items);
+    final hideAmounts = ref.read(privacyHiddenProvider);
     final transferHint = summary.transferCount > 0
         ? '其中转账 ${summary.transferCount} 笔，会同时影响两个支付方式余额。'
         : '';
@@ -47,13 +48,13 @@ class DeleteLedgerBatchAction implements LedgerBatchAction {
       context: context,
       title: '删除这 ${summary.count} 笔账？',
       message:
-          '支出 ${summary.expense.formatYuan()}，收入 ${summary.income.formatYuan()}。$transferHint删除后 5 秒内可以撤销。',
+          '支出 ${privacyYuan(summary.expense, hidden: hideAmounts, withSymbol: true)}，收入 ${privacyYuan(summary.income, hidden: hideAmounts, withSymbol: true)}。$transferHint删除后 5 秒内可以撤销。',
       confirmLabel: '删除',
       destructive: true,
       onConfirm: () async {
-        final result = await ref.read(deleteTransactionsProvider).call(
-              [for (final item in items) item.id],
-            );
+        final result = await ref.read(deleteTransactionsProvider).call([
+          for (final item in items) item.id,
+        ]);
         if (result.isFailure) {
           throw result.failure;
         }
@@ -68,14 +69,24 @@ class DeleteLedgerBatchAction implements LedgerBatchAction {
           actionLabel: '撤销',
           duration: const Duration(seconds: 5),
           onAction: () async {
-            final restored = await ref.read(restoreTransactionsProvider).call(snapshots);
+            final restored = await ref
+                .read(restoreTransactionsProvider)
+                .call(snapshots);
             if (!context.mounted) return;
             if (restored.isFailure) {
-              showAppToast(context, restored.failure.message, tone: AppToastTone.error);
+              showAppToast(
+                context,
+                restored.failure.message,
+                tone: AppToastTone.error,
+              );
               return;
             }
             ref.read(ledgerTickProvider.notifier).bump();
-            showAppToast(context, '已恢复 ${restored.requireValue} 笔', tone: AppToastTone.success);
+            showAppToast(
+              context,
+              '已恢复 ${restored.requireValue} 笔',
+              tone: AppToastTone.success,
+            );
           },
         );
       },
@@ -114,7 +125,10 @@ class RecategorizeLedgerBatchAction implements LedgerBatchAction {
       if (choice == null || !context.mounted) return false;
       targetItems = [
         for (final item in items)
-          if (choice == 'income' ? isIncomeSide(item.type) : !isIncomeSide(item.type)) item,
+          if (choice == 'income'
+              ? isIncomeSide(item.type)
+              : !isIncomeSide(item.type))
+            item,
       ];
       expected = _policy.expectedType(targetItems);
       if (targetItems.isEmpty || expected == null) return false;
@@ -140,7 +154,9 @@ class RecategorizeLedgerBatchAction implements LedgerBatchAction {
       message: '将 ${targetItems.length} 笔改到 ${picked.category.name}',
       confirmLabel: '确认',
       onConfirm: () async {
-        final result = await ref.read(recategorizeTransactionsProvider).call(
+        final result = await ref
+            .read(recategorizeTransactionsProvider)
+            .call(
               RecategorizeTransactionsCommand(
                 ids: [for (final item in targetItems) item.id],
                 categoryId: picked.category.id,
@@ -194,15 +210,20 @@ class ReaccountLedgerBatchAction implements LedgerBatchAction {
     );
     if (picked == null || !context.mounted) return false;
 
-    final transferHint = transferCount > 0 ? '转账 $transferCount 笔不会修改，请单笔编辑。' : '';
+    final transferHint = transferCount > 0
+        ? '转账 $transferCount 笔不会修改，请单笔编辑。'
+        : '';
     var changed = false;
     await showAppConfirmDialog(
       context: context,
       title: '改支付方式',
-      message: '将 ${_policy.changeable(items).length} 笔改到 ${picked.name}。$transferHint',
+      message:
+          '将 ${_policy.changeable(items).length} 笔改到 ${picked.name}。$transferHint',
       confirmLabel: '确认',
       onConfirm: () async {
-        final result = await ref.read(reaccountTransactionsProvider).call(
+        final result = await ref
+            .read(reaccountTransactionsProvider)
+            .call(
               ReaccountTransactionsCommand(
                 ids: [for (final item in items) item.id],
                 accountId: picked.id,
@@ -215,7 +236,9 @@ class ReaccountLedgerBatchAction implements LedgerBatchAction {
         ref.read(ledgerTickProvider.notifier).bump();
         if (!context.mounted) return;
         final value = result.requireValue;
-        final skipped = value.skippedTransfers > 0 ? '，跳过转账 ${value.skippedTransfers} 笔' : '';
+        final skipped = value.skippedTransfers > 0
+            ? '，跳过转账 ${value.skippedTransfers} 笔'
+            : '';
         showAppToast(
           context,
           '已改 ${value.updated} 笔$skipped',

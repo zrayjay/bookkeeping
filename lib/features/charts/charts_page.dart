@@ -4,16 +4,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/di/providers.dart';
+import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/app_type.dart';
 import '../../app/theme/category_visuals.dart';
+import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_widgets.dart';
 import '../../app/widgets/glass_segmented_tabs.dart';
+import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
+import '../../core/money/privacy_money.dart';
 import '../../core/widgets/loading/app_loading.dart';
+import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
+import '../../domain/ledger/entities/transaction_query.dart';
 
 enum _ChartRange { week, month, year }
 
@@ -31,12 +37,32 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
   _ChartRange _range = _ChartRange.year;
   int? _selectedIndex;
   int? _selectedRankIndex;
+  String? _categoryId;
+  String? _accountId;
+  int? _appliedLaunchToken;
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AnalysisLaunch?>(analysisLaunchProvider, (previous, next) {
+      if (next == null || next.token == _appliedLaunchToken) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _applyLaunch(next);
+      });
+    });
+    final pendingLaunch = ref.watch(analysisLaunchProvider);
+    if (pendingLaunch != null && pendingLaunch.token != _appliedLaunchToken) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _applyLaunch(pendingLaunch);
+      });
+    }
+
     final month = ref.watch(selectedMonthProvider);
+    final hideAmounts = ref.watch(privacyHiddenProvider);
     final transactions = ref.watch(transactionsProvider);
     final categories = ref.watch(categoriesProvider);
+    final accounts = ref.watch(accountsProvider);
 
     if (transactions.hasError && !transactions.hasValue) {
       return AppError(
@@ -47,11 +73,16 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
 
     final items = transactions.value;
     final loading = items == null;
-    final scoped = loading ? <LedgerTransaction>[] : _scope(items, month, _range);
+    final scoped = loading
+        ? <LedgerTransaction>[]
+        : _scope(items, month, _range);
     final series = _series(scoped, month, _range, _type);
     final total = series.fold<int>(0, (sum, point) => sum + point.value);
     final ranking = _rank(scoped, categories.value ?? <Category>[], _type);
-    final rankTotal = ranking.fold<int>(0, (sum, item) => sum + item.amount.fen);
+    final rankTotal = ranking.fold<int>(
+      0,
+      (sum, item) => sum + item.amount.fen,
+    );
     final average = series.isEmpty ? 0 : (total / series.length).round();
     final selectedIndex = _resolvedIndex(series);
     final selected = series.isEmpty ? null : series[selectedIndex];
@@ -64,23 +95,38 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 12, 20, 8),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              MediaQuery.paddingOf(context).top + 12,
+              20,
+              8,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '分析',
-                  style: AppType.pageStyle(),
+                Row(
+                  children: [
+                    Expanded(child: Text('分析', style: AppType.pageStyle())),
+                    const PrivacyToggleButton(
+                      key: Key('analysis-privacy-toggle'),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 6),
-                Text('看清这段时间钱花在哪', style: AppType.bodyStyle(color: AppTheme.secondary)),
+                Text(
+                  '看清这段时间钱花在哪',
+                  style: AppType.bodyStyle(color: AppTheme.secondary),
+                ),
                 const SizedBox(height: 16),
                 GlassSegmentedTabs(
                   labels: const ['支出', '收入'],
                   selectedIndex: _type == TransactionType.expense ? 0 : 1,
                   height: 42,
                   onSelect: (index) => setState(() {
-                    _type = index == 0 ? TransactionType.expense : TransactionType.income;
+                    _type = index == 0
+                        ? TransactionType.expense
+                        : TransactionType.income;
+                    _categoryId = null;
                     _selectedIndex = null;
                     _selectedRankIndex = null;
                   }),
@@ -95,6 +141,21 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                     _selectedIndex = null;
                     _selectedRankIndex = null;
                   }),
+                ),
+                const SizedBox(height: 10),
+                _ChartsFilterBar(
+                  range: _range,
+                  month: month,
+                  categories: categories.value ?? const <Category>[],
+                  accounts: accounts.value ?? const <Account>[],
+                  categoryId: _categoryId,
+                  accountId: _accountId,
+                  onPickPeriod: _pickPeriod,
+                  onPickCategory: () =>
+                      _pickCategory(categories.value ?? const <Category>[]),
+                  onPickAccount: () =>
+                      _pickAccount(accounts.value ?? const <Account>[]),
+                  onClear: _clearFilters,
                 ),
               ],
             ),
@@ -116,7 +177,12 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                       }
                     },
                     child: ListView(
-                      padding: EdgeInsets.fromLTRB(20, 8, 20, MediaQuery.paddingOf(context).bottom + 124),
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        8,
+                        20,
+                        MediaQuery.paddingOf(context).bottom + 124,
+                      ),
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
                         Container(
@@ -129,24 +195,33 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                _type == TransactionType.expense ? '这段时间支出' : '这段时间收入',
-                                style: AppType.captionStyle(color: AppTheme.secondary),
+                                _type == TransactionType.expense
+                                    ? '这段时间支出'
+                                    : '这段时间收入',
+                                style: AppType.captionStyle(
+                                  color: AppTheme.secondary,
+                                ),
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                Money.fromFen(total).formatYuan(withSymbol: false),
+                                privacyFen(total, hidden: hideAmounts),
                                 style: AppType.displayStyle(),
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${_averageLabel()} ${Money.fromFen(average).formatYuan(withSymbol: false)}',
-                                style: const TextStyle(color: AppTheme.secondary),
+                                '${_averageLabel()} ${privacyFen(average, hidden: hideAmounts)}',
+                                style: const TextStyle(
+                                  color: AppTheme.secondary,
+                                ),
                               ),
                               if (selected != null) ...[
                                 const SizedBox(height: 12),
                                 _SelectedPointBanner(
                                   point: selected,
-                                  color: _type == TransactionType.expense ? AppTheme.expense : AppTheme.income,
+                                  color: _type == TransactionType.expense
+                                      ? AppTheme.expense
+                                      : AppTheme.income,
+                                  hideAmounts: hideAmounts,
                                 ),
                               ],
                               const SizedBox(height: 12),
@@ -155,15 +230,23 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                                 child: _TrendChart(
                                   points: series,
                                   selectedIndex: selectedIndex,
-                                  color: _type == TransactionType.expense ? AppTheme.expense : AppTheme.income,
+                                  color: _type == TransactionType.expense
+                                      ? AppTheme.expense
+                                      : AppTheme.income,
                                   axisLabels: _axisLabels(series, _range),
-                                  onSelect: (index) => setState(() => _selectedIndex = index),
+                                  hideAmounts: hideAmounts,
+                                  onSelect: (index) =>
+                                      setState(() => _selectedIndex = index),
                                 ),
                               ),
                               const SizedBox(height: 8),
                               const Text(
                                 '点选图表或下方明细，可查看每一段的金额和笔数。',
-                                style: TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.4),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.muted,
+                                  height: 1.4,
+                                ),
                               ),
                             ],
                           ),
@@ -171,7 +254,11 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                         const SizedBox(height: 20),
                         Text(
                           _detailTitle(),
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.ink),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ink,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         ..._detailPoints(series).map((entry) {
@@ -179,33 +266,51 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 8),
                             child: Material(
-                              color: selectedRow ? AppTheme.primarySoft : AppTheme.surface,
+                              color: selectedRow
+                                  ? AppTheme.primarySoft
+                                  : AppTheme.surface,
                               borderRadius: BorderRadius.circular(16),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(16),
-                                onTap: () => setState(() => _selectedIndex = entry.index),
+                                onTap: () => setState(
+                                  () => _selectedIndex = entry.index,
+                                ),
                                 child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14,
+                                    12,
+                                    14,
+                                    12,
+                                  ),
                                   child: Row(
                                     children: [
                                       SizedBox(
                                         width: 64,
                                         child: Text(
                                           entry.point.detailLabel,
-                                          style: const TextStyle(fontWeight: FontWeight.w700),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                         ),
                                       ),
                                       Expanded(
                                         child: Text(
                                           '${entry.point.count} 笔',
-                                          style: const TextStyle(color: AppTheme.muted),
+                                          style: const TextStyle(
+                                            color: AppTheme.muted,
+                                          ),
                                         ),
                                       ),
                                       Text(
-                                        Money.fromFen(entry.point.value).formatYuan(withSymbol: false),
+                                        privacyFen(
+                                          entry.point.value,
+                                          hidden: hideAmounts,
+                                        ),
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w800,
-                                          fontFeatures: [FontFeature.tabularFigures()],
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures(),
+                                          ],
                                         ),
                                       ),
                                     ],
@@ -216,7 +321,14 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                           );
                         }),
                         const SizedBox(height: 16),
-                        const Text('分类占比', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.ink)),
+                        const Text(
+                          '分类占比',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ink,
+                          ),
+                        ),
                         const SizedBox(height: 10),
                         if (ranking.isEmpty)
                           const EmptyState(
@@ -230,7 +342,9 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                             totalFen: rankTotal,
                             selectedIndex: selectedRankIndex,
                             selected: selectedRank,
-                            onSelect: (index) => setState(() => _selectedRankIndex = index),
+                            hideAmounts: hideAmounts,
+                            onSelect: (index) =>
+                                setState(() => _selectedRankIndex = index),
                           ),
                       ],
                     ),
@@ -241,10 +355,135 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
     );
   }
 
+  void _applyLaunch(AnalysisLaunch launch) {
+    if (_appliedLaunchToken == launch.token) return;
+    _appliedLaunchToken = launch.token;
+    ref.read(selectedMonthProvider.notifier).setMonth(launch.month);
+    setState(() {
+      _type = launch.type;
+      _range = _ChartRange.month;
+      _categoryId = null;
+      _accountId = null;
+      _selectedIndex = null;
+      _selectedRankIndex = null;
+    });
+  }
+
+  Future<void> _pickPeriod() async {
+    switch (_range) {
+      case _ChartRange.week:
+        return;
+      case _ChartRange.month:
+        await _pickMonth();
+      case _ChartRange.year:
+        await _pickYear();
+    }
+  }
+
+  Future<void> _pickMonth() async {
+    final picked = await showMonthPickerSheet(
+      context,
+      ref.read(selectedMonthProvider),
+    );
+    if (picked == null || !mounted) return;
+    ref.read(selectedMonthProvider.notifier).setMonth(picked);
+    setState(() {
+      _range = _ChartRange.month;
+      _selectedIndex = null;
+      _selectedRankIndex = null;
+    });
+  }
+
+  Future<void> _pickYear() async {
+    final now = DateTime.now();
+    final current = ref.read(selectedMonthProvider);
+    final picked = await showAppActionSheet<int>(
+      context: context,
+      title: '选择年份',
+      items: [
+        for (var year = now.year; year >= 2020; year--)
+          AppActionSheetItem<int>(
+            value: year,
+            label: '$year',
+            selected: year == current.year,
+          ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    ref
+        .read(selectedMonthProvider.notifier)
+        .setMonth(DateTime(picked, current.month));
+    setState(() {
+      _range = _ChartRange.year;
+      _selectedIndex = null;
+      _selectedRankIndex = null;
+    });
+  }
+
+  Future<void> _pickCategory(List<Category> categories) async {
+    final options = [
+      for (final category in categories)
+        if (category.type == categoryTypeFor(_type)) category,
+    ];
+    final picked = await showAppActionSheet<String>(
+      context: context,
+      title: '分类',
+      items: [
+        const AppActionSheetItem(value: '', label: '全部分类'),
+        for (final category in options)
+          AppActionSheetItem(
+            value: category.id,
+            label: category.name,
+            selected: _categoryId == category.id,
+          ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _categoryId = picked.isEmpty ? null : picked;
+      _selectedIndex = null;
+      _selectedRankIndex = null;
+    });
+  }
+
+  Future<void> _pickAccount(List<Account> accounts) async {
+    final picked = await showAppActionSheet<String>(
+      context: context,
+      title: '支付方式',
+      items: [
+        const AppActionSheetItem(value: '', label: '全部支付方式'),
+        for (final account in accounts)
+          AppActionSheetItem(
+            value: account.id,
+            label: account.name,
+            leading: accountIconGlyph(account, size: 20, color: AppTheme.ink),
+            selected: _accountId == account.id,
+          ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _accountId = picked.isEmpty ? null : picked;
+      _selectedIndex = null;
+      _selectedRankIndex = null;
+    });
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _categoryId = null;
+      _accountId = null;
+      _selectedIndex = null;
+      _selectedRankIndex = null;
+    });
+  }
+
   int _resolvedIndex(List<_ChartPoint> series) {
     if (series.isEmpty) return 0;
     final current = _selectedIndex;
-    if (current != null && current >= 0 && current < series.length) return current;
+    if (current != null && current >= 0 && current < series.length) {
+      return current;
+    }
     for (var i = series.length - 1; i >= 0; i--) {
       if (series[i].value > 0) return i;
     }
@@ -254,7 +493,9 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
   int _resolvedRankIndex(List<_RankItem> ranking) {
     if (ranking.isEmpty) return 0;
     final current = _selectedRankIndex;
-    if (current != null && current >= 0 && current < ranking.length) return current;
+    if (current != null && current >= 0 && current < ranking.length) {
+      return current;
+    }
     return 0;
   }
 
@@ -279,28 +520,54 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
     }
   }
 
-  List<({int index, _ChartPoint point})> _detailPoints(List<_ChartPoint> series) {
+  List<({int index, _ChartPoint point})> _detailPoints(
+    List<_ChartPoint> series,
+  ) {
     final rows = [
       for (var i = 0; i < series.length; i++) (index: i, point: series[i]),
     ];
     if (_range == _ChartRange.month) {
-      return rows.where((row) => row.point.value > 0 || row.point.count > 0).toList().reversed.toList();
+      return rows
+          .where((row) => row.point.value > 0 || row.point.count > 0)
+          .toList()
+          .reversed
+          .toList();
     }
     return rows.reversed.toList();
   }
 
-  List<LedgerTransaction> _scope(List<LedgerTransaction> items, DateTime month, _ChartRange range) {
+  List<LedgerTransaction> _scope(
+    List<LedgerTransaction> items,
+    DateTime month,
+    _ChartRange range,
+  ) {
     final now = DateTime.now();
-    switch (range) {
-      case _ChartRange.week:
-        final start = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 6));
-        return items.where((tx) => !tx.occurredAt.isBefore(start)).toList();
-      case _ChartRange.month:
-        return items.where((tx) => tx.occurredAt.year == month.year && tx.occurredAt.month == month.month).toList();
-      case _ChartRange.year:
+    final timed = switch (range) {
+      _ChartRange.week => items.where((tx) {
+        final start = DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ).subtract(const Duration(days: 6));
+        return !tx.occurredAt.isBefore(start);
+      }),
+      _ChartRange.month => items.where(
+        (tx) =>
+            tx.occurredAt.year == month.year &&
+            tx.occurredAt.month == month.month,
+      ),
+      _ChartRange.year => items.where((tx) {
         final lastMonth = month.year == now.year ? now.month : 12;
-        return items.where((tx) => tx.occurredAt.year == month.year && tx.occurredAt.month <= lastMonth).toList();
-    }
+        return tx.occurredAt.year == month.year &&
+            tx.occurredAt.month <= lastMonth;
+      }),
+    };
+    return [
+      for (final tx in timed)
+        if ((_categoryId == null || tx.categoryId == _categoryId) &&
+            (_accountId == null || tx.accountId == _accountId))
+          tx,
+    ];
   }
 
   List<_ChartPoint> _series(
@@ -311,11 +578,18 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
   ) {
     switch (range) {
       case _ChartRange.week:
-        final today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+        final today = DateTime(
+          DateTime.now().year,
+          DateTime.now().month,
+          DateTime.now().day,
+        );
         return List.generate(7, (index) {
           final day = today.subtract(Duration(days: 6 - index));
           final dayItems = items.where(
-            (tx) => tx.occurredAt.year == day.year && tx.occurredAt.month == day.month && tx.occurredAt.day == day.day,
+            (tx) =>
+                tx.occurredAt.year == day.year &&
+                tx.occurredAt.month == day.month &&
+                tx.occurredAt.day == day.day,
           );
           return _ChartPoint(
             axisLabel: '${day.month}/${day.day}',
@@ -338,11 +612,16 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
         });
       case _ChartRange.year:
         return List.generate(12, (index) {
-          final monthItems = items.where((tx) => tx.occurredAt.month == index + 1);
+          final monthItems = items.where(
+            (tx) => tx.occurredAt.month == index + 1,
+          );
           return _ChartPoint(
             axisLabel: '${index + 1}',
             detailLabel: '${index + 1}月',
-            value: monthItems.fold<int>(0, (sum, tx) => sum + _signed(tx, type)),
+            value: monthItems.fold<int>(
+              0,
+              (sum, tx) => sum + _signed(tx, type),
+            ),
             count: monthItems.where((tx) => _signed(tx, type) != 0).length,
           );
         });
@@ -375,36 +654,50 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
     return signedExpenseFen(tx);
   }
 
-  List<_RankItem> _rank(List<LedgerTransaction> items, List<Category> categories, TransactionType type) {
-    final names = {for (final category in categories) category.id: category.name};
-    final icons = {for (final category in categories) category.id: category.iconKey};
+  List<_RankItem> _rank(
+    List<LedgerTransaction> items,
+    List<Category> categories,
+    TransactionType type,
+  ) {
+    final names = {
+      for (final category in categories) category.id: category.name,
+    };
+    final icons = {
+      for (final category in categories) category.id: category.iconKey,
+    };
     final map = <String, int>{};
     for (final tx in items) {
       final value = _signed(tx, type);
       if (value == 0) continue;
       map[tx.categoryId] = (map[tx.categoryId] ?? 0) + value;
     }
-    final result = map.entries
-        .map(
-          (entry) => _RankItem(
-            categoryId: entry.key,
-            categoryName: names[entry.key] ?? '未分类',
-            iconKey: icons[entry.key] ?? '',
-            amount: Money.fromFen(entry.value),
-          ),
-        )
-        .where((item) => item.amount.fen > 0)
-        .toList()
-      ..sort((a, b) => b.amount.fen.compareTo(a.amount.fen));
+    final result =
+        map.entries
+            .map(
+              (entry) => _RankItem(
+                categoryId: entry.key,
+                categoryName: names[entry.key] ?? '未分类',
+                iconKey: icons[entry.key] ?? '',
+                amount: Money.fromFen(entry.value),
+              ),
+            )
+            .where((item) => item.amount.fen > 0)
+            .toList()
+          ..sort((a, b) => b.amount.fen.compareTo(a.amount.fen));
     return result;
   }
 }
 
 class _SelectedPointBanner extends StatelessWidget {
-  const _SelectedPointBanner({required this.point, required this.color});
+  const _SelectedPointBanner({
+    required this.point,
+    required this.color,
+    required this.hideAmounts,
+  });
 
   final _ChartPoint point;
   final Color color;
+  final bool hideAmounts;
 
   @override
   Widget build(BuildContext context) {
@@ -417,12 +710,18 @@ class _SelectedPointBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(point.detailLabel, style: const TextStyle(fontWeight: FontWeight.w800)),
+          Text(
+            point.detailLabel,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
           const SizedBox(width: 10),
-          Text('${point.count} 笔', style: const TextStyle(color: AppTheme.secondary)),
+          Text(
+            '${point.count} 笔',
+            style: const TextStyle(color: AppTheme.secondary),
+          ),
           const Spacer(),
           Text(
-            Money.fromFen(point.value).formatYuan(withSymbol: false),
+            privacyFen(point.value, hidden: hideAmounts),
             style: TextStyle(
               color: color,
               fontWeight: FontWeight.w800,
@@ -441,6 +740,7 @@ class _TrendChart extends StatelessWidget {
     required this.selectedIndex,
     required this.color,
     required this.axisLabels,
+    required this.hideAmounts,
     required this.onSelect,
   });
 
@@ -448,6 +748,7 @@ class _TrendChart extends StatelessWidget {
   final int selectedIndex;
   final Color color;
   final List<String> axisLabels;
+  final bool hideAmounts;
   final ValueChanged<int> onSelect;
 
   @override
@@ -457,14 +758,17 @@ class _TrendChart extends StatelessWidget {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: (details) => onSelect(_indexFor(details.localPosition, size)),
-          onHorizontalDragUpdate: (details) => onSelect(_indexFor(details.localPosition, size)),
+          onTapDown: (details) =>
+              onSelect(_indexFor(details.localPosition, size)),
+          onHorizontalDragUpdate: (details) =>
+              onSelect(_indexFor(details.localPosition, size)),
           child: CustomPaint(
             painter: _YouthLinePainter(
               points: points,
               selectedIndex: selectedIndex,
               color: color,
               axisLabels: axisLabels,
+              hideAmounts: hideAmounts,
             ),
             child: const SizedBox.expand(),
           ),
@@ -516,6 +820,7 @@ class _CategoryShareCard extends StatelessWidget {
     required this.totalFen,
     required this.selectedIndex,
     required this.selected,
+    required this.hideAmounts,
     required this.onSelect,
   });
 
@@ -523,6 +828,7 @@ class _CategoryShareCard extends StatelessWidget {
   final int totalFen;
   final int selectedIndex;
   final _RankItem? selected;
+  final bool hideAmounts;
   final ValueChanged<int> onSelect;
 
   @override
@@ -555,8 +861,8 @@ class _CategoryShareCard extends StatelessWidget {
                 centerTitle: selected?.categoryName ?? '合计',
                 centerValue: selectedPercent,
                 centerHint: selected == null
-                    ? Money.fromFen(totalFen).formatYuan(withSymbol: false)
-                    : selected!.amount.formatYuan(withSymbol: false),
+                    ? privacyFen(totalFen, hidden: hideAmounts)
+                    : privacyYuan(selected!.amount, hidden: hideAmounts),
               ),
             ),
           ),
@@ -566,6 +872,7 @@ class _CategoryShareCard extends StatelessWidget {
               item: ranking[i],
               percent: _sharePercent(ranking[i].amount.fen, totalFen),
               selected: i == selectedIndex,
+              hideAmounts: hideAmounts,
               onTap: () => onSelect(i),
             ),
         ],
@@ -579,12 +886,14 @@ class _CategoryShareRow extends StatelessWidget {
     required this.item,
     required this.percent,
     required this.selected,
+    required this.hideAmounts,
     required this.onTap,
   });
 
   final _RankItem item;
   final String percent;
   final bool selected;
+  final bool hideAmounts;
   final VoidCallback onTap;
 
   @override
@@ -613,12 +922,15 @@ class _CategoryShareRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(item.categoryName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  child: Text(
+                    item.categoryName,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
                 Text(percent, style: const TextStyle(color: AppTheme.muted)),
                 const SizedBox(width: 10),
                 Text(
-                  item.amount.formatYuan(withSymbol: false),
+                  privacyYuan(item.amount, hidden: hideAmounts),
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontFeatures: [FontFeature.tabularFigures()],
@@ -660,20 +972,31 @@ class _CategoryShareChart extends StatelessWidget {
             key: const Key('category-share-chart'),
             behavior: HitTestBehavior.opaque,
             onTapDown: (details) {
-              final index = _ShareChartPainter.indexFor(details.localPosition, size, slices);
+              final index = _ShareChartPainter.indexFor(
+                details.localPosition,
+                size,
+                slices,
+              );
               if (index != null) onSelect(index);
             },
             child: Semantics(
               label: '分类占比扇形图',
               child: CustomPaint(
-                painter: _ShareChartPainter(slices: slices, selectedIndex: selectedIndex),
+                painter: _ShareChartPainter(
+                  slices: slices,
+                  selectedIndex: selectedIndex,
+                ),
                 child: Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         centerTitle,
-                        style: const TextStyle(fontSize: 12, color: AppTheme.secondary, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.secondary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -724,8 +1047,15 @@ class _ShareChartPainter extends CustomPainter {
   static const _gap = 0.035;
 
   static Rect ringRect(Size size, {double inflate = 0}) {
-    final side = math.max(0.0, math.min(size.width, size.height) - _selectedStroke - 20 + inflate);
-    return Rect.fromCenter(center: size.center(Offset.zero), width: side, height: side);
+    final side = math.max(
+      0.0,
+      math.min(size.width, size.height) - _selectedStroke - 20 + inflate,
+    );
+    return Rect.fromCenter(
+      center: size.center(Offset.zero),
+      width: side,
+      height: side,
+    );
   }
 
   static int? indexFor(Offset local, Size size, List<_ShareSlice> slices) {
@@ -741,7 +1071,8 @@ class _ShareChartPainter extends CustomPainter {
     final total = slices.fold<int>(0, (sum, slice) => sum + slice.fen);
     if (total <= 0) return null;
 
-    var angle = math.atan2(local.dy - center.dy, local.dx - center.dx) + math.pi / 2;
+    var angle =
+        math.atan2(local.dy - center.dy, local.dx - center.dx) + math.pi / 2;
     if (angle < 0) angle += math.pi * 2;
 
     var start = 0.0;
@@ -798,7 +1129,8 @@ class _ShareChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ShareChartPainter oldDelegate) =>
-      oldDelegate.slices != slices || oldDelegate.selectedIndex != selectedIndex;
+      oldDelegate.slices != slices ||
+      oldDelegate.selectedIndex != selectedIndex;
 }
 
 String _sharePercent(int fen, int totalFen) {
@@ -814,12 +1146,14 @@ class _YouthLinePainter extends CustomPainter {
     required this.selectedIndex,
     required this.color,
     required this.axisLabels,
+    required this.hideAmounts,
   });
 
   final List<_ChartPoint> points;
   final int selectedIndex;
   final Color color;
   final List<String> axisLabels;
+  final bool hideAmounts;
 
   static const _left = 42.0;
   static const _right = 8.0;
@@ -827,7 +1161,12 @@ class _YouthLinePainter extends CustomPainter {
   static const _bottom = 24.0;
 
   static Rect plotRect(Size size) {
-    return Rect.fromLTRB(_left, _top, size.width - _right, size.height - _bottom);
+    return Rect.fromLTRB(
+      _left,
+      _top,
+      size.width - _right,
+      size.height - _bottom,
+    );
   }
 
   @override
@@ -835,24 +1174,35 @@ class _YouthLinePainter extends CustomPainter {
     if (points.isEmpty) return;
     final plot = plotRect(size);
     final values = points.map((point) => point.value).toList();
-    final maxValue = _niceMax(values.fold<int>(0, (max, value) => value > max ? value : max));
+    final maxValue = _niceMax(
+      values.fold<int>(0, (max, value) => value > max ? value : max),
+    );
     final grid = Paint()
       ..color = AppTheme.line
       ..strokeWidth = 1;
-    final labelStyle = const TextStyle(fontSize: 10, color: AppTheme.muted, fontFeatures: [FontFeature.tabularFigures()]);
+    final labelStyle = const TextStyle(
+      fontSize: 10,
+      color: AppTheme.muted,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
 
     for (final tick in [0.0, 0.5, 1.0]) {
       final y = plot.bottom - plot.height * tick;
       canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), grid);
       final text = TextPainter(
-        text: TextSpan(text: Money.fromFen((maxValue * tick).round()).formatYuan(withSymbol: false), style: labelStyle),
+        text: TextSpan(
+          text: privacyFen((maxValue * tick).round(), hidden: hideAmounts),
+          style: labelStyle,
+        ),
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: _left - 6);
       text.paint(canvas, Offset(_left - 6 - text.width, y - text.height / 2));
     }
 
     Offset pointAt(int index) {
-      final x = points.length == 1 ? plot.center.dx : plot.left + plot.width * index / (points.length - 1);
+      final x = points.length == 1
+          ? plot.center.dx
+          : plot.left + plot.width * index / (points.length - 1);
       final y = plot.bottom - (values[index] / maxValue) * plot.height;
       return Offset(x, y);
     }
@@ -878,7 +1228,10 @@ class _YouthLinePainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [color.withValues(alpha: 0.22), color.withValues(alpha: 0.02)],
+          colors: [
+            color.withValues(alpha: 0.22),
+            color.withValues(alpha: 0.02),
+          ],
         ).createShader(plot),
     );
     canvas.drawPath(
@@ -897,10 +1250,14 @@ class _YouthLinePainter extends CustomPainter {
       if (values[i] > 0 || selected) {
         canvas.drawCircle(offset, selected ? 5.2 : 3.2, Paint()..color = color);
         if (selected) {
-          canvas.drawCircle(offset, 8.5, Paint()
-            ..color = color.withValues(alpha: 0.18)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 3);
+          canvas.drawCircle(
+            offset,
+            8.5,
+            Paint()
+              ..color = color.withValues(alpha: 0.18)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3,
+          );
         }
       }
     }
@@ -916,12 +1273,19 @@ class _YouthLinePainter extends CustomPainter {
       );
       final valueText = TextPainter(
         text: TextSpan(
-          text: Money.fromFen(values[selectedIndex]).formatYuan(withSymbol: false),
-          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: color),
+          text: privacyFen(values[selectedIndex], hidden: hideAmounts),
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            color: color,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      final dx = (selected.dx - valueText.width / 2).clamp(plot.left, plot.right - valueText.width);
+      final dx = (selected.dx - valueText.width / 2).clamp(
+        plot.left,
+        plot.right - valueText.width,
+      );
       valueText.paint(canvas, Offset(dx, 2));
     }
 
@@ -946,10 +1310,10 @@ class _YouthLinePainter extends CustomPainter {
     final nice = normalized <= 1
         ? 1
         : normalized <= 2
-            ? 2
-            : normalized <= 5
-                ? 5
-                : 10;
+        ? 2
+        : normalized <= 5
+        ? 5
+        : 10;
     return (nice * magnitude * 100).round();
   }
 
@@ -972,5 +1336,117 @@ class _YouthLinePainter extends CustomPainter {
       oldDelegate.points != points ||
       oldDelegate.selectedIndex != selectedIndex ||
       oldDelegate.color != color ||
-      oldDelegate.axisLabels != axisLabels;
+      oldDelegate.axisLabels != axisLabels ||
+      oldDelegate.hideAmounts != hideAmounts;
+}
+
+class _ChartsFilterBar extends StatelessWidget {
+  const _ChartsFilterBar({
+    required this.range,
+    required this.month,
+    required this.categories,
+    required this.accounts,
+    required this.categoryId,
+    required this.accountId,
+    required this.onPickPeriod,
+    required this.onPickCategory,
+    required this.onPickAccount,
+    required this.onClear,
+  });
+
+  final _ChartRange range;
+  final DateTime month;
+  final List<Category> categories;
+  final List<Account> accounts;
+  final String? categoryId;
+  final String? accountId;
+  final VoidCallback onPickPeriod;
+  final VoidCallback onPickCategory;
+  final VoidCallback onPickAccount;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasFilter = categoryId != null || accountId != null;
+    return Wrap(
+      spacing: 0,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _ChartsFilterChip(
+          key: const Key('charts-month-filter'),
+          label: _periodLabel(),
+          selected: true,
+          onTap: range == _ChartRange.week ? null : onPickPeriod,
+        ),
+        _ChartsFilterChip(
+          label: _categoryLabel(),
+          selected: categoryId != null,
+          onTap: onPickCategory,
+        ),
+        _ChartsFilterChip(
+          label: _accountLabel(),
+          selected: accountId != null,
+          onTap: onPickAccount,
+        ),
+        if (hasFilter)
+          TextButton(onPressed: onClear, child: const Text('清除筛选')),
+      ],
+    );
+  }
+
+  String _periodLabel() {
+    switch (range) {
+      case _ChartRange.week:
+        return '近7天';
+      case _ChartRange.month:
+        return '${month.year}年${month.month}月';
+      case _ChartRange.year:
+        return '${month.year}年';
+    }
+  }
+
+  String _categoryLabel() {
+    final id = categoryId;
+    if (id == null) return '分类';
+    for (final category in categories) {
+      if (category.id == id) return category.name;
+    }
+    return '分类';
+  }
+
+  String _accountLabel() {
+    final id = accountId;
+    if (id == null) return '支付方式';
+    for (final account in accounts) {
+      if (account.id == id) return account.name;
+    }
+    return '支付方式';
+  }
+}
+
+class _ChartsFilterChip extends StatelessWidget {
+  const _ChartsFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ActionChip(
+        label: Text(label),
+        onPressed: onTap,
+        backgroundColor: selected ? AppTheme.primarySoft : AppTheme.surface,
+        side: BorderSide(color: selected ? AppTheme.primary : AppTheme.line),
+      ),
+    );
+  }
 }

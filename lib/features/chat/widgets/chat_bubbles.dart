@@ -1,8 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/di/providers.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/money/privacy_money.dart';
 import '../../../core/widgets/empty/app_empty.dart';
 import '../../../core/widgets/loading/inline_loading.dart';
 import '../../../domain/chat/entities/chat_message.dart';
@@ -12,7 +15,7 @@ import '../../../domain/ledger/entities/ledger_enums.dart';
 import '../assistant_avatar.dart';
 import 'chat_result_cards.dart';
 
-class ChatBubble extends StatelessWidget {
+class ChatBubble extends ConsumerWidget {
   const ChatBubble({
     super.key,
     required this.message,
@@ -27,8 +30,9 @@ class ChatBubble extends StatelessWidget {
   final VoidCallback? onCancel;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final mine = message.isUser;
+    final hideAmounts = ref.watch(privacyHiddenProvider);
     final bubble = Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
@@ -47,7 +51,7 @@ class ChatBubble extends StatelessWidget {
             const SizedBox(height: 8),
           ],
           Text(
-            message.content,
+            privacyText(message.content, hidden: hideAmounts),
             style: TextStyle(
               fontSize: 14,
               height: 1.4,
@@ -62,7 +66,10 @@ class ChatBubble extends StatelessWidget {
               children: [
                 for (final tool in message.turn!.usedTools)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: AppTheme.primarySoft,
                       borderRadius: BorderRadius.circular(999),
@@ -113,7 +120,9 @@ class ChatBubble extends StatelessWidget {
           ],
           if (message.turn?.recorded != null) ...[
             const SizedBox(height: 10),
-            ChatRecordCard(transactionLabel: recordLabel(message.turn!)),
+            ChatRecordCard(
+              transactionLabel: recordLabel(message.turn!, hidden: hideAmounts),
+            ),
           ],
           if (message.turn?.draft != null) ...[
             const SizedBox(height: 8),
@@ -182,14 +191,20 @@ class ChatEmptyState extends StatelessWidget {
             children: [
               for (final skill in skills)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: AppTheme.surface,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
                     skill.name,
-                    style: const TextStyle(fontSize: 11, color: AppTheme.secondary),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.secondary,
+                    ),
                   ),
                 ),
             ],
@@ -287,12 +302,12 @@ class _ChatImages extends StatelessWidget {
   }
 }
 
-String recordLabel(ChatTurn turn) {
+String recordLabel(ChatTurn turn, {bool hidden = false}) {
   final tx = turn.recorded!;
   final action = switch (turn.recordAction) {
     ChatRecordAction.updated => '已修改',
     ChatRecordAction.deleted => '已删除',
     _ => tx.type.label,
   };
-  return '$action ${tx.amount.formatYuan()} · ${tx.merchant}';
+  return '$action ${privacyYuan(tx.amount, hidden: hidden, withSymbol: true)} · ${tx.merchant}';
 }

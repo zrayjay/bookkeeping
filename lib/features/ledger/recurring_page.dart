@@ -7,7 +7,9 @@ import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_toast.dart';
 import '../../app/widgets/app_widgets.dart';
+import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
+import '../../core/money/privacy_money.dart';
 import '../../core/widgets/error/app_error.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
@@ -21,15 +23,21 @@ class RecurringPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final rules = ref.watch(recurringRulesProvider);
-    final due = ref.watch(dueRecurringBillsProvider).asData?.value ?? const <RecurringDueItem>[];
-    final accounts = ref.watch(accountsProvider).asData?.value ?? const <Account>[];
-    final categories = ref.watch(categoriesProvider).asData?.value ?? const <Category>[];
+    final due =
+        ref.watch(dueRecurringBillsProvider).asData?.value ??
+        const <RecurringDueItem>[];
+    final hideAmounts = ref.watch(privacyHiddenProvider);
+    final accounts =
+        ref.watch(accountsProvider).asData?.value ?? const <Account>[];
+    final categories =
+        ref.watch(categoriesProvider).asData?.value ?? const <Category>[];
 
     return Scaffold(
       backgroundColor: AppTheme.canvas,
       appBar: AppBar(
         title: const Text('周期账'),
         actions: [
+          const PrivacyToggleButton(key: Key('recurring-privacy-toggle')),
           IconButton(
             tooltip: '新增周期账',
             onPressed: () => _edit(context, ref),
@@ -57,6 +65,7 @@ class RecurringPage extends ConsumerWidget {
               if (due.isNotEmpty) ...[
                 _DueCard(
                   items: due,
+                  hideAmounts: hideAmounts,
                   onPostAll: () => _postAll(context, ref),
                   onPost: (item) => _postOne(context, ref, item),
                   onSkip: (item) => _skip(context, ref, item),
@@ -66,6 +75,7 @@ class RecurringPage extends ConsumerWidget {
               for (final rule in items) ...[
                 _RuleCard(
                   rule: rule,
+                  hideAmounts: hideAmounts,
                   accountName: _nameOf(accounts, rule.accountId),
                   categoryName: _categoryName(categories, rule.categoryId),
                   onTap: () => _edit(context, ref, rule: rule),
@@ -94,7 +104,11 @@ class RecurringPage extends ConsumerWidget {
     return '分类';
   }
 
-  Future<void> _edit(BuildContext context, WidgetRef ref, {RecurringRule? rule}) async {
+  Future<void> _edit(
+    BuildContext context,
+    WidgetRef ref, {
+    RecurringRule? rule,
+  }) async {
     final saved = await showAppBottomSheet<bool>(
       context: context,
       builder: (context) => _RecurringEditor(rule: rule),
@@ -104,7 +118,11 @@ class RecurringPage extends ConsumerWidget {
     }
   }
 
-  Future<void> _delete(BuildContext context, WidgetRef ref, RecurringRule rule) async {
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    RecurringRule rule,
+  ) async {
     final confirmed = await showAppConfirmDialog(
       context: context,
       title: '删除这条周期账？',
@@ -130,28 +148,42 @@ class RecurringPage extends ConsumerWidget {
       return;
     }
     ref.read(ledgerTickProvider.notifier).bump();
-    showAppToast(context, '已入账 ${result.requireValue} 笔周期账', tone: AppToastTone.success);
+    showAppToast(
+      context,
+      '已入账 ${result.requireValue} 笔周期账',
+      tone: AppToastTone.success,
+    );
   }
 
-  Future<void> _postOne(BuildContext context, WidgetRef ref, RecurringDueItem item) async {
-    final result = await ref.read(postDueRecurringBillsProvider).call(
-          ruleId: item.rule.id,
-          dueAt: item.dueAt,
-        );
+  Future<void> _postOne(
+    BuildContext context,
+    WidgetRef ref,
+    RecurringDueItem item,
+  ) async {
+    final result = await ref
+        .read(postDueRecurringBillsProvider)
+        .call(ruleId: item.rule.id, dueAt: item.dueAt);
     if (!context.mounted) return;
     if (result.isFailure) {
       showAppToast(context, result.failure.message, tone: AppToastTone.error);
       return;
     }
     ref.read(ledgerTickProvider.notifier).bump();
-    showAppToast(context, '已入账 ${item.rule.merchant}', tone: AppToastTone.success);
+    showAppToast(
+      context,
+      '已入账 ${item.rule.merchant}',
+      tone: AppToastTone.success,
+    );
   }
 
-  Future<void> _skip(BuildContext context, WidgetRef ref, RecurringDueItem item) async {
-    final result = await ref.read(skipDueRecurringBillProvider).call(
-          ruleId: item.rule.id,
-          dueAt: item.dueAt,
-        );
+  Future<void> _skip(
+    BuildContext context,
+    WidgetRef ref,
+    RecurringDueItem item,
+  ) async {
+    final result = await ref
+        .read(skipDueRecurringBillProvider)
+        .call(ruleId: item.rule.id, dueAt: item.dueAt);
     if (!context.mounted) return;
     if (result.isFailure) {
       showAppToast(context, result.failure.message, tone: AppToastTone.error);
@@ -164,12 +196,14 @@ class RecurringPage extends ConsumerWidget {
 class _DueCard extends StatelessWidget {
   const _DueCard({
     required this.items,
+    required this.hideAmounts,
     required this.onPostAll,
     required this.onPost,
     required this.onSkip,
   });
 
   final List<RecurringDueItem> items;
+  final bool hideAmounts;
   final VoidCallback onPostAll;
   final ValueChanged<RecurringDueItem> onPost;
   final ValueChanged<RecurringDueItem> onSkip;
@@ -188,7 +222,10 @@ class _DueCard extends StatelessWidget {
           Row(
             children: [
               const Expanded(
-                child: Text('到期待确认', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                child: Text(
+                  '到期待确认',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
               ),
               TextButton(onPressed: onPostAll, child: const Text('全部入账')),
             ],
@@ -200,13 +237,19 @@ class _DueCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '${item.rule.merchant}  ${Money.fromFen(item.rule.amountFen).formatYuan()}  ${DateFormat('M月d日').format(item.dueAt)}',
+                      '${item.rule.merchant}  ${privacyFen(item.rule.amountFen, hidden: hideAmounts, withSymbol: true)}  ${DateFormat('M月d日').format(item.dueAt)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  TextButton(onPressed: () => onSkip(item), child: const Text('跳过')),
-                  TextButton(onPressed: () => onPost(item), child: const Text('入账')),
+                  TextButton(
+                    onPressed: () => onSkip(item),
+                    child: const Text('跳过'),
+                  ),
+                  TextButton(
+                    onPressed: () => onPost(item),
+                    child: const Text('入账'),
+                  ),
                 ],
               ),
             ),
@@ -219,6 +262,7 @@ class _DueCard extends StatelessWidget {
 class _RuleCard extends StatelessWidget {
   const _RuleCard({
     required this.rule,
+    required this.hideAmounts,
     required this.accountName,
     required this.categoryName,
     required this.onTap,
@@ -226,6 +270,7 @@ class _RuleCard extends StatelessWidget {
   });
 
   final RecurringRule rule;
+  final bool hideAmounts;
   final String accountName;
   final String categoryName;
   final VoidCallback onTap;
@@ -248,33 +293,54 @@ class _RuleCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(rule.merchant, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    Text(
+                      rule.merchant,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       '${rule.type.label} · ${rule.frequency.label} · $categoryName · $accountName',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.muted),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.muted,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       rule.enabled
                           ? '下次 $next${rule.autoPost ? ' · 到期自动入账' : ''}'
                           : '已停用',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.secondary),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.secondary,
+                      ),
                     ),
                   ],
                 ),
               ),
               Text(
-                Money.fromFen(rule.amountFen).formatYuan(),
+                privacyFen(
+                  rule.amountFen,
+                  hidden: hideAmounts,
+                  withSymbol: true,
+                ),
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
-                  color: rule.type == TransactionType.income ? AppTheme.income : AppTheme.ink,
+                  color: rule.type == TransactionType.income
+                      ? AppTheme.income
+                      : AppTheme.ink,
                 ),
               ),
               IconButton(
                 tooltip: '删除',
                 onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline_rounded, color: AppTheme.muted),
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: AppTheme.muted,
+                ),
               ),
             ],
           ),
@@ -313,7 +379,9 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
     super.initState();
     final rule = widget.rule;
     _amount = TextEditingController(
-      text: rule == null ? '' : Money.fromFen(rule.amountFen).formatYuan(withSymbol: false),
+      text: rule == null
+          ? ''
+          : Money.fromFen(rule.amountFen).formatYuan(withSymbol: false),
     );
     _merchant = TextEditingController(text: rule?.merchant ?? '');
     _note = TextEditingController(text: rule?.note ?? '');
@@ -337,10 +405,18 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final accounts = ref.watch(accountsProvider).asData?.value ?? const <Account>[];
-    final categories = (ref.watch(categoriesProvider).asData?.value ?? const <Category>[])
-        .where((item) => item.type == (_type == TransactionType.income ? TransactionType.income : TransactionType.expense))
-        .toList();
+    final accounts =
+        ref.watch(accountsProvider).asData?.value ?? const <Account>[];
+    final categories =
+        (ref.watch(categoriesProvider).asData?.value ?? const <Category>[])
+            .where(
+              (item) =>
+                  item.type ==
+                  (_type == TransactionType.income
+                      ? TransactionType.income
+                      : TransactionType.expense),
+            )
+            .toList();
     _accountId ??= accounts.isEmpty ? null : accounts.first.id;
     _categoryId ??= categories.isEmpty ? null : categories.first.id;
 
@@ -360,7 +436,11 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
           Wrap(
             spacing: 8,
             children: [
-              for (final type in [TransactionType.expense, TransactionType.income, TransactionType.transfer])
+              for (final type in [
+                TransactionType.expense,
+                TransactionType.income,
+                TransactionType.transfer,
+              ])
                 ChoiceChip(
                   label: Text(type.label),
                   selected: _type == type,
@@ -404,7 +484,10 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
               value: _counterAccountId,
               items: [
                 for (final account in accounts)
-                  DropdownMenuItem(value: account.id, child: Text(account.name)),
+                  DropdownMenuItem(
+                    value: account.id,
+                    child: Text(account.name),
+                  ),
               ],
               onChanged: (value) => setState(() => _counterAccountId = value),
             ),
@@ -412,10 +495,15 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
           const SizedBox(height: 12),
           _EditorDropdown<String>(
             label: '分类',
-            value: categories.any((item) => item.id == _categoryId) ? _categoryId : null,
+            value: categories.any((item) => item.id == _categoryId)
+                ? _categoryId
+                : null,
             items: [
               for (final category in categories)
-                DropdownMenuItem(value: category.id, child: Text(category.name)),
+                DropdownMenuItem(
+                  value: category.id,
+                  child: Text(category.name),
+                ),
             ],
             onChanged: (value) => setState(() => _categoryId = value),
           ),
@@ -425,7 +513,10 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
             value: _frequency,
             items: [
               for (final frequency in RecurringFrequency.values)
-                DropdownMenuItem(value: frequency, child: Text(frequency.label)),
+                DropdownMenuItem(
+                  value: frequency,
+                  child: Text(frequency.label),
+                ),
             ],
             onChanged: (value) {
               if (value != null) setState(() => _frequency = value);
@@ -455,7 +546,10 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(_error!, style: const TextStyle(color: AppTheme.expense)),
+              child: Text(
+                _error!,
+                style: const TextStyle(color: AppTheme.expense),
+              ),
             ),
         ],
       ),
@@ -477,7 +571,9 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
       _saving = true;
       _error = null;
     });
-    final result = await ref.read(saveRecurringRuleProvider).call(
+    final result = await ref
+        .read(saveRecurringRuleProvider)
+        .call(
           SaveRecurringRuleCommand(
             id: widget.rule?.id,
             type: _type,

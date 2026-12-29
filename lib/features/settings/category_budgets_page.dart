@@ -5,7 +5,9 @@ import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_toast.dart';
+import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
+import '../../core/money/privacy_money.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/category_budget.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
@@ -15,19 +17,29 @@ class CategoryBudgetsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final categories = (ref.watch(categoriesProvider).asData?.value ?? const <Category>[])
-        .where((item) => item.type == TransactionType.expense)
-        .toList()
-      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-    final budgets = ref.watch(categoryBudgetsProvider).asData?.value ?? const <String, int>{};
+    final categories =
+        (ref.watch(categoriesProvider).asData?.value ?? const <Category>[])
+            .where((item) => item.type == TransactionType.expense)
+            .toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    final budgets =
+        ref.watch(categoryBudgetsProvider).asData?.value ??
+        const <String, int>{};
     final progress = {
-      for (final item in ref.watch(categoryBudgetProgressProvider).asData?.value ?? const <CategoryBudgetProgress>[])
+      for (final item
+          in ref.watch(categoryBudgetProgressProvider).asData?.value ??
+              const <CategoryBudgetProgress>[])
         item.categoryId: item,
     };
 
     return Scaffold(
       backgroundColor: AppTheme.canvas,
-      appBar: AppBar(title: const Text('分类预算')),
+      appBar: AppBar(
+        title: const Text('分类预算'),
+        actions: const [
+          PrivacyToggleButton(key: Key('category-budget-privacy-toggle')),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
@@ -41,7 +53,9 @@ class CategoryBudgetsPage extends ConsumerWidget {
               category: category,
               budgetFen: budgets[category.id] ?? 0,
               spentFen: progress[category.id]?.spentFen ?? 0,
-              onTap: () => _edit(context, ref, category, budgets[category.id] ?? 0),
+              hideAmounts: ref.watch(privacyHiddenProvider),
+              onTap: () =>
+                  _edit(context, ref, category, budgets[category.id] ?? 0),
             ),
             const SizedBox(height: 10),
           ],
@@ -57,7 +71,9 @@ class CategoryBudgetsPage extends ConsumerWidget {
     int currentFen,
   ) async {
     final controller = TextEditingController(
-      text: currentFen <= 0 ? '' : Money.fromFen(currentFen).formatYuan(withSymbol: false),
+      text: currentFen <= 0
+          ? ''
+          : Money.fromFen(currentFen).formatYuan(withSymbol: false),
     );
     final saved = await showAppBottomSheet<bool>(
       context: context,
@@ -75,18 +91,15 @@ class CategoryBudgetsPage extends ConsumerWidget {
             controller: controller,
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: '每月预算，留空表示不限制',
-            ),
+            decoration: const InputDecoration(labelText: '每月预算，留空表示不限制'),
           ),
         );
       },
     );
     if (saved != true) return;
-    final result = await ref.read(saveCategoryBudgetProvider).call(
-          categoryId: category.id,
-          amountYuan: controller.text,
-        );
+    final result = await ref
+        .read(saveCategoryBudgetProvider)
+        .call(categoryId: category.id, amountYuan: controller.text);
     if (!context.mounted) return;
     if (result.isFailure) {
       showAppToast(context, result.failure.message, tone: AppToastTone.error);
@@ -101,12 +114,14 @@ class _BudgetRow extends StatelessWidget {
     required this.category,
     required this.budgetFen,
     required this.spentFen,
+    required this.hideAmounts,
     required this.onTap,
   });
 
   final Category category;
   final int budgetFen;
   final int spentFen;
+  final bool hideAmounts;
   final VoidCallback onTap;
 
   @override
@@ -126,13 +141,18 @@ class _BudgetRow extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(category.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    child: Text(
+                      category.name,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                   Text(
                     budgetFen <= 0
                         ? '未设置'
-                        : '${Money.fromFen(spentFen).formatYuan(withSymbol: false)} / ${Money.fromFen(budgetFen).formatYuan(withSymbol: false)}',
-                    style: TextStyle(color: overspent ? AppTheme.expense : AppTheme.secondary),
+                        : '${privacyFen(spentFen, hidden: hideAmounts)} / ${privacyFen(budgetFen, hidden: hideAmounts)}',
+                    style: TextStyle(
+                      color: overspent ? AppTheme.expense : AppTheme.secondary,
+                    ),
                   ),
                 ],
               ),

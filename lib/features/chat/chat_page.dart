@@ -11,6 +11,7 @@ import '../../app/ledger_csv_share.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_toast.dart';
+import '../../app/widgets/privacy_toggle_button.dart';
 import '../../domain/chat/entities/assistant_profile.dart';
 import '../../domain/chat/entities/chat_faq.dart';
 import '../../domain/chat/entities/chat_skill.dart';
@@ -101,9 +102,11 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   bool _onChatScroll(ScrollNotification notification) {
     if (!_focus.hasFocus) return false;
-    final dragged = notification is ScrollStartNotification &&
+    final dragged =
+        notification is ScrollStartNotification &&
         notification.dragDetails != null;
-    final userScrolling = notification is UserScrollNotification &&
+    final userScrolling =
+        notification is UserScrollNotification &&
         notification.direction != ScrollDirection.idle;
     if (dragged || userScrolling) {
       _focus.unfocus();
@@ -211,6 +214,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
           ),
         ),
         actions: [
+          const PrivacyToggleButton(key: Key('chat-privacy-toggle')),
           if (modelName.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(right: 4),
@@ -309,12 +313,10 @@ class _ChatPageState extends ConsumerState<ChatPage>
                                   _focus.unfocus();
                                   _session.toggleAttach();
                                 },
-                                onPickGallery: () => unawaited(
-                                  _pickImage(ImageSource.gallery),
-                                ),
-                                onPickCamera: () => unawaited(
-                                  _pickImage(ImageSource.camera),
-                                ),
+                                onPickGallery: () =>
+                                    unawaited(_pickImage(ImageSource.gallery)),
+                                onPickCamera: () =>
+                                    unawaited(_pickImage(ImageSource.camera)),
                                 onRemoveImage: _session.removeImage,
                                 onFaqSelected: (faq) =>
                                     unawaited(_session.send(preset: faq.text)),

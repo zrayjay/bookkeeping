@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
+import '../../core/money/privacy_money.dart';
+import '../di/providers.dart';
 
 import '../../core/widgets/empty/app_empty.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
@@ -28,7 +32,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-class LedgerRow extends StatefulWidget {
+class LedgerRow extends ConsumerStatefulWidget {
   const LedgerRow({
     super.key,
     required this.transaction,
@@ -51,10 +55,10 @@ class LedgerRow extends StatefulWidget {
   final bool selected;
 
   @override
-  State<LedgerRow> createState() => _LedgerRowState();
+  ConsumerState<LedgerRow> createState() => _LedgerRowState();
 }
 
-class _LedgerRowState extends State<LedgerRow> {
+class _LedgerRowState extends ConsumerState<LedgerRow> {
   static const _actionWidth = 76.0;
   double _offset = 0;
 
@@ -140,7 +144,7 @@ class _LedgerRowState extends State<LedgerRow> {
                 ),
               ),
               Text(
-                '$amountPrefix${widget.transaction.amount.formatYuan(withSymbol: false)}',
+                '$amountPrefix${privacyYuan(widget.transaction.amount, hidden: ref.watch(privacyHiddenProvider))}',
                 style: AppType.amountStyle(
                   color: income || refund
                       ? AppTheme.income
@@ -673,7 +677,11 @@ class _DateRangePickerSheetState extends State<_DateRangePickerSheet> {
       widget.lastDate.month,
       widget.lastDate.day,
     );
-    _from = clampSelectableDate(widget.from, firstDate: _first, lastDate: _last);
+    _from = clampSelectableDate(
+      widget.from,
+      firstDate: _first,
+      lastDate: _last,
+    );
     _to = clampSelectableDate(widget.to, firstDate: _first, lastDate: _last);
     _year = _from.year;
     _month = _from.month;
@@ -796,7 +804,9 @@ class _DateRangePickerSheetState extends State<_DateRangePickerSheet> {
               Expanded(
                 child: _RangeSideChip(
                   label: '开始',
-                  value: DateFormat('yyyy-MM-dd').format(_editingFrom ? DateTime(_year, _month, _day) : _from),
+                  value: DateFormat('yyyy-MM-dd').format(
+                    _editingFrom ? DateTime(_year, _month, _day) : _from,
+                  ),
                   selected: _editingFrom,
                   onTap: () => _switchSide(true),
                 ),
@@ -805,7 +815,9 @@ class _DateRangePickerSheetState extends State<_DateRangePickerSheet> {
               Expanded(
                 child: _RangeSideChip(
                   label: '结束',
-                  value: DateFormat('yyyy-MM-dd').format(_editingFrom ? _to : DateTime(_year, _month, _day)),
+                  value: DateFormat(
+                    'yyyy-MM-dd',
+                  ).format(_editingFrom ? _to : DateTime(_year, _month, _day)),
                   selected: !_editingFrom,
                   onTap: () => _switchSide(false),
                 ),
@@ -846,7 +858,8 @@ class _DateRangePickerSheetState extends State<_DateRangePickerSheet> {
                       count: _maxDay - _minDay + 1,
                       selected: _day,
                       labelOf: (index) => '${_minDay + index}',
-                      onSelected: (index) => setState(() => _day = _minDay + index),
+                      onSelected: (index) =>
+                          setState(() => _day = _minDay + index),
                     ),
                   ],
                 ),

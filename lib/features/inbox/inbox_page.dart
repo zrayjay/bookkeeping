@@ -9,7 +9,9 @@ import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_toast.dart';
 import '../../app/widgets/app_widgets.dart';
+import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
+import '../../core/money/privacy_money.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/capture/entities/capture_draft.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
@@ -22,12 +24,19 @@ class InboxPage extends ConsumerWidget {
     final drafts = ref.watch(draftsProvider);
     return Scaffold(
       backgroundColor: AppTheme.canvas,
-      appBar: AppBar(title: const Text('待确认')),
+      appBar: AppBar(
+        title: const Text('待确认'),
+        actions: const [PrivacyToggleButton(key: Key('inbox-privacy-toggle'))],
+      ),
       body: _buildBody(context, ref, drafts),
     );
   }
 
-  Widget _buildBody(BuildContext context, WidgetRef ref, AsyncValue<List<CaptureDraft>> drafts) {
+  Widget _buildBody(
+    BuildContext context,
+    WidgetRef ref,
+    AsyncValue<List<CaptureDraft>> drafts,
+  ) {
     if (drafts.hasError && !drafts.hasValue) {
       return AppError(
         message: '${drafts.error}',
@@ -111,7 +120,11 @@ class _InboxBatchBarState extends ConsumerState<_InboxBatchBar> {
       } else if (confirmed == 0) {
         showAppToast(context, lastError ?? '确认失败', tone: AppToastTone.error);
       } else {
-        showAppToast(context, '已确认 $confirmed 笔，$failed 笔未完成', tone: AppToastTone.info);
+        showAppToast(
+          context,
+          '已确认 $confirmed 笔，$failed 笔未完成',
+          tone: AppToastTone.info,
+        );
       }
     } catch (error) {
       if (!mounted) return;
@@ -138,7 +151,11 @@ class _InboxBatchBarState extends ConsumerState<_InboxBatchBar> {
       }
       ref.read(ledgerTickProvider.notifier).bump();
       if (!mounted) return;
-      showAppToast(context, '已丢弃 ${widget.drafts.length} 条', tone: AppToastTone.success);
+      showAppToast(
+        context,
+        '已丢弃 ${widget.drafts.length} 条',
+        tone: AppToastTone.success,
+      );
     } catch (error) {
       if (!mounted) return;
       showAppToast(context, '$error', tone: AppToastTone.error);
@@ -226,7 +243,10 @@ class _DraftCardState extends ConsumerState<_DraftCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(DateFormat('M月d日 HH:mm').format(draft.occurredAt), style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            DateFormat('M月d日 HH:mm').format(draft.occurredAt),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           const SizedBox(height: 8),
           Text(
             draft.merchant,
@@ -236,7 +256,11 @@ class _DraftCardState extends ConsumerState<_DraftCard> {
           ),
           const SizedBox(height: 4),
           Text(
-            draft.amount.formatYuan(),
+            privacyYuan(
+              draft.amount,
+              hidden: ref.watch(privacyHiddenProvider),
+              withSymbol: true,
+            ),
             style: const TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w800,
@@ -244,7 +268,10 @@ class _DraftCardState extends ConsumerState<_DraftCard> {
             ),
           ),
           const SizedBox(height: 6),
-          Text('${draft.type.label} · ${draft.reason}', style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            '${draft.type.label} · ${draft.reason}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           const SizedBox(height: 14),
           Row(
             children: [
@@ -257,7 +284,9 @@ class _DraftCardState extends ConsumerState<_DraftCard> {
                   foregroundColor: AppOverlayColors.of(context).danger,
                   onPressed: _busy
                       ? null
-                      : () => _run(() => ref.read(discardDraftProvider).call(draft.id)),
+                      : () => _run(
+                          () => ref.read(discardDraftProvider).call(draft.id),
+                        ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -281,11 +310,13 @@ class _DraftCardState extends ConsumerState<_DraftCard> {
                   onPressed: _busy
                       ? null
                       : () => _run(() async {
-                            final result = await ref.read(confirmDraftProvider).call(draft);
-                            if (result.isFailure) {
-                              throw result.failure;
-                            }
-                          }),
+                          final result = await ref
+                              .read(confirmDraftProvider)
+                              .call(draft);
+                          if (result.isFailure) {
+                            throw result.failure;
+                          }
+                        }),
                 ),
               ),
             ],
@@ -316,8 +347,12 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
   @override
   void initState() {
     super.initState();
-    _amount = TextEditingController(text: widget.draft.amount.formatYuan(withSymbol: false));
-    _merchant = TextEditingController(text: widget.draft.merchant == '未填写商户' ? '' : widget.draft.merchant);
+    _amount = TextEditingController(
+      text: widget.draft.amount.formatYuan(withSymbol: false),
+    );
+    _merchant = TextEditingController(
+      text: widget.draft.merchant == '未填写商户' ? '' : widget.draft.merchant,
+    );
     _accountId = widget.draft.accountId;
     _counterAccountId = widget.draft.counterAccountId;
     _categoryId = widget.draft.categoryId;
@@ -344,9 +379,13 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
       context,
       widget.draft.copyWith(
         amount: parsed.requireValue,
-        merchant: _merchant.text.trim().isEmpty ? '未填写商户' : _merchant.text.trim(),
+        merchant: _merchant.text.trim().isEmpty
+            ? '未填写商户'
+            : _merchant.text.trim(),
         accountId: _accountId,
-        counterAccountId: widget.draft.type == TransactionType.transfer ? _counterAccountId : null,
+        counterAccountId: widget.draft.type == TransactionType.transfer
+            ? _counterAccountId
+            : null,
         categoryId: _categoryId,
       ),
     );
@@ -364,7 +403,11 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
         .toList();
     return AppSheetScaffold(
       title: '修改待确认',
-      trailing: AppSheetTextButton(label: '保存', emphasized: true, onPressed: _save),
+      trailing: AppSheetTextButton(
+        label: '保存',
+        emphasized: true,
+        onPressed: _save,
+      ),
       scrollable: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -372,7 +415,10 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
           TextField(
             controller: _amount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: '金额', prefixText: '¥  '),
+            decoration: const InputDecoration(
+              labelText: '金额',
+              prefixText: '¥  ',
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -408,7 +454,8 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
                     avatar: accountIconGlyph(account, size: 18),
                     label: Text(account.name),
                     selected: _counterAccountId == account.id,
-                    onSelected: (_) => setState(() => _counterAccountId = account.id),
+                    onSelected: (_) =>
+                        setState(() => _counterAccountId = account.id),
                   ),
               ],
             ),

@@ -53,12 +53,14 @@ class SettingsPage extends ConsumerWidget {
     return ColoredBox(
       color: AppTheme.canvas,
       child: ListView(
-        padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 12, 20, MediaQuery.paddingOf(context).bottom + 108),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          MediaQuery.paddingOf(context).top + 12,
+          20,
+          MediaQuery.paddingOf(context).bottom + 108,
+        ),
         children: [
-          Text(
-            '我的',
-            style: AppType.pageStyle(),
-          ),
+          Text('我的', style: AppType.pageStyle()),
           const SizedBox(height: 6),
           Text(
             modelReady ? '已接入模型，截图会先交给模型识别。' : '账本留在这台设备上，识别默认在本地完成。',
@@ -75,7 +77,9 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: '新增、编辑、排序或删除记账分类',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const CategoriesPage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CategoriesPage(),
+                    ),
                   );
                 },
               ),
@@ -86,7 +90,9 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: '新增、编辑图标、排序或删除支付方式',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const AccountsPage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AccountsPage(),
+                    ),
                   );
                 },
               ),
@@ -97,7 +103,9 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: '查看每次导入，并撤销还没改过的账单',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const ImportHistoryPage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ImportHistoryPage(),
+                    ),
                   );
                 },
               ),
@@ -108,7 +116,9 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: '搜索、筛选、多选后批量删除或改分类',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const LedgerManagePage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const LedgerManagePage(),
+                    ),
                   );
                 },
               ),
@@ -119,7 +129,9 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: '房租、会员、工资等到期提醒或自动入账',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const RecurringPage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const RecurringPage(),
+                    ),
                   );
                 },
               ),
@@ -130,7 +142,9 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: '给支出分类设置每月上限',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const CategoryBudgetsPage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CategoryBudgetsPage(),
+                    ),
                   );
                 },
               ),
@@ -147,7 +161,9 @@ class SettingsPage extends ConsumerWidget {
                   subtitle: '维护聊天快捷提问，点击标签即可发送。',
                   onTap: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const ChatFaqsPage()),
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ChatFaqsPage(),
+                      ),
                     );
                   },
                 ),
@@ -159,7 +175,9 @@ class SettingsPage extends ConsumerWidget {
                   subtitle: '开关聊天可以调用的工具。',
                   onTap: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const ChatSkillsPage()),
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ChatSkillsPage(),
+                      ),
                     );
                   },
                 ),
@@ -167,10 +185,14 @@ class SettingsPage extends ConsumerWidget {
                 icon: Icons.auto_awesome_rounded,
                 tint: AppTheme.primary,
                 title: '模型识别',
-                subtitle: modelReady ? '当前模型：${settings!.model}' : '可选。接入后走模型识别，不接入则用本地 OCR。',
+                subtitle: modelReady
+                    ? '当前模型：${settings!.model}'
+                    : '可选。接入后走模型识别，不接入则用本地 OCR。',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const ModelSettingsPage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ModelSettingsPage(),
+                    ),
                   );
                 },
               ),
@@ -197,7 +219,9 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: '手机扫码直传，或用备份文件迁移。Android 和 iOS 可以互相迁移。',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const MigrationPage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const MigrationPage(),
+                    ),
                   );
                 },
               ),
@@ -208,7 +232,9 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: '按间隔把账本备份到本机，并提醒你及时备份',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const AutoBackupPage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AutoBackupPage(),
+                    ),
                   );
                 },
               ),
@@ -218,6 +244,16 @@ class SettingsPage extends ConsumerWidget {
                 title: '导出流水',
                 subtitle: '导出 CSV，方便用表格软件打开',
                 onTap: () => _exportCsv(context, ref),
+              ),
+            ],
+          ),
+          _Section(
+            title: '隐私',
+            children: [
+              _PrivacySwitchRow(
+                hidden: ref.watch(privacyHiddenProvider),
+                onChanged: (hidden) =>
+                    ref.read(privacyHiddenProvider.notifier).setHidden(hidden),
               ),
             ],
           ),
@@ -253,7 +289,9 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: '仅授权非商业使用，完整条款见 PolyForm Noncommercial 1.0.0。',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const AppLicensePage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AppLicensePage(),
+                    ),
                   );
                 },
               ),
@@ -296,11 +334,71 @@ class _Section extends StatelessWidget {
             child: Column(
               children: [
                 for (var i = 0; i < children.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, indent: 68, color: AppTheme.line),
+                  if (i > 0)
+                    const Divider(height: 1, indent: 68, color: AppTheme.line),
                   children[i],
                 ],
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrivacySwitchRow extends StatelessWidget {
+  const _PrivacySwitchRow({required this.hidden, required this.onChanged});
+
+  final bool hidden;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: AppTheme.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(
+              hidden
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+              color: AppTheme.primary,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '隐藏金额',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  '开启后，页面上的金额显示为 ****，避免别人偷看。',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.muted,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            key: const Key('settings-privacy-switch'),
+            value: hidden,
+            onChanged: onChanged,
           ),
         ],
       ),
@@ -345,13 +443,27 @@ class _MenuRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   const SizedBox(height: 4),
-                  Text(subtitle, style: const TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.35)),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.muted,
+                      height: 1.35,
+                    ),
+                  ),
                 ],
               ),
             ),
-            if (onTap != null) const Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
+            if (onTap != null)
+              const Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
           ],
         ),
       ),

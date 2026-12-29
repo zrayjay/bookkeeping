@@ -82,4 +82,22 @@ void main() {
     expect(find.byIcon(Icons.pie_chart_rounded), findsOneWidget);
     expect(find.byIcon(Icons.home_outlined), findsOneWidget);
   });
+
+  testWidgets('tab bar sits close to the bottom safe area', (tester) async {
+    tester.view.physicalSize = const Size(1179, 2556);
+    tester.view.devicePixelRatio = 3;
+    tester.view.padding = const FakeViewPadding(bottom: 102);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+
+    await pumpApp(tester);
+
+    final tab = tester.getRect(find.byKey(const Key('app-tab-bar')));
+    final viewHeight =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    final gap = viewHeight - tab.bottom;
+    expect(gap, lessThan(32));
+    expect(gap, greaterThan(20));
+  });
 }

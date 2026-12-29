@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bookkeeping/app/di/providers.dart';
 import 'package:bookkeeping/app/theme/app_theme.dart';
+import 'package:bookkeeping/core/widgets/loading/button_loading.dart';
 import 'package:bookkeeping/domain/ledger/import/import_file_picker.dart';
 import 'package:bookkeeping/domain/ledger/import/ledger_import_models.dart';
 import 'package:bookkeeping/features/settings/import_page.dart';
@@ -9,6 +12,39 @@ import 'package:bookkeeping/infrastructure/testing/in_memory_ledger_repository.d
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+// Transitive plugin interfaces used to hang the system share sheet in tests.
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+// ignore: depend_on_referenced_packages
+import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
+
+class _FakePathProvider extends PathProviderPlatform {
+  _FakePathProvider(this.temporaryPath);
+
+  final String temporaryPath;
+
+  @override
+  Future<String?> getTemporaryPath() async => temporaryPath;
+}
+
+class _HangingSharePlatform extends SharePlatform {
+  _HangingSharePlatform(this.pending);
+
+  final Completer<ShareResult> pending;
+  var invoked = false;
+
+  @override
+  Future<ShareResult> shareXFiles(
+    List<XFile> files, {
+    String? subject,
+    String? text,
+    Rect? sharePositionOrigin,
+    List<String>? fileNameOverrides,
+  }) {
+    invoked = true;
+    return pending.future;
+  }
+}
 
 class _FakePicker implements ImportFilePicker {
   _FakePicker({
@@ -421,5 +457,73 @@ void main() {
     expect(find.textContaining('日期错误'), findsOneWidget);
     expect(find.text('金额必须大于 0'), findsOneWidget);
     expect(find.text('日期无法识别'), findsOneWidget);
+  });
+
+  testWidgets('share template button stops loading after returning from another app', (
+    tester,
+  ) async {
+    final tempDir = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('bk-import-share-'),
+    ))!;
+    final hangingShare = Completer<ShareResult>();
+    final sharePlatform = _HangingSharePlatform(hangingShare);
+    final previousSharePlatform = SharePlatform.instance;
+    final previousPathProvider = PathProviderPlatform.instance;
+    SharePlatform.instance = sharePlatform;
+    PathProviderPlatform.instance = _FakePathProvider(tempDir.path);
+    addTearDown(() async {
+      SharePlatform.instance = previousSharePlatform;
+      PathProviderPlatform.instance = previousPathProvider;
+      if (!hangingShare.isCompleted) {
+        hangingShare.complete(ShareResult.unavailable);
+      }
+      if (tempDir.existsSync()) {
+        await tester.runAsync(() => tempDir.delete(recursive: true));
+      }
+    });
+
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          importFilePickerProvider.overrideWithValue(_FakePicker()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ImportPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('分享导入模板'), 240);
+    await tester.tap(find.text('分享导入模板'));
+    await tester.pump();
+    for (var i = 0; i < 20 && !sharePlatform.invoked; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('模板分享失败，请稍后重试'), findsNothing);
+    expect(sharePlatform.invoked, isTrue, reason: '应调起系统分享');
+    expect(tester.widget<AppButton>(find.byType(AppButton)).loading, isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(tester.widget<AppButton>(find.byType(AppButton)).loading, isFalse);
+    expect(find.text('分享导入模板'), findsOneWidget);
+
+    hangingShare.complete(ShareResult.unavailable);
+    await tester.pump();
   });
 }

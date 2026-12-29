@@ -49,6 +49,7 @@ import '../../domain/logging/app_log_store.dart';
 import '../../domain/capture/entities/capture_draft.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
+import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_summary.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../../domain/ledger/import/import_file_picker.dart';
@@ -76,6 +77,7 @@ import '../../domain/chat/ports/chat_skill_store.dart';
 import '../../domain/chat/ports/model_chat_client.dart';
 import '../../domain/update/ports/release_catalog.dart';
 import '../../domain/update/ports/update_installer.dart';
+import '../../domain/settings/ports/privacy_settings_store.dart';
 import '../../domain/capture/policies/model_endpoint_policy.dart';
 import '../../domain/platform/ports/platform_capabilities.dart';
 import '../../infrastructure/capture/device_incoming_capture_source.dart';
@@ -101,11 +103,44 @@ import '../../infrastructure/settings/device_chat_faq_store.dart';
 import '../../infrastructure/settings/device_chat_skill_store.dart';
 import '../../infrastructure/settings/device_model_catalog_cache.dart';
 import '../../infrastructure/settings/device_model_settings_store.dart';
+import '../../infrastructure/settings/device_privacy_settings_store.dart';
 import '../../infrastructure/update/device_update_installer.dart';
 import '../../infrastructure/update/github_release_catalog.dart';
 import '../widgets/app_widgets.dart';
 
 final clockProvider = Provider<Clock>((ref) => const SystemClock());
+
+final privacySettingsStoreProvider = Provider<PrivacySettingsStore>((ref) {
+  return DevicePrivacySettingsStore();
+});
+
+final privacyHiddenProvider = NotifierProvider<PrivacyHidden, bool>(
+  PrivacyHidden.new,
+);
+
+class PrivacyHidden extends Notifier<bool> {
+  @override
+  bool build() {
+    Future<void>(() async {
+      try {
+        state = await ref.read(privacySettingsStoreProvider).loadHidden();
+      } catch (_) {
+        state = false;
+      }
+    });
+    return false;
+  }
+
+  Future<void> toggle() => setHidden(!state);
+
+  Future<void> setHidden(bool hidden) async {
+    if (state == hidden) return;
+    state = hidden;
+    try {
+      await ref.read(privacySettingsStoreProvider).saveHidden(hidden);
+    } catch (_) {}
+  }
+}
 
 final appLogStoreProvider = Provider<AppLogStore>((ref) => AppLog.store);
 
@@ -134,7 +169,9 @@ final ledgerRepositoryProvider = Provider<LedgerRepository>((ref) {
   return SqliteLedgerRepository(ref.watch(databaseProvider));
 });
 
-final recurringRuleRepositoryProvider = Provider<RecurringRuleRepository>((ref) {
+final recurringRuleRepositoryProvider = Provider<RecurringRuleRepository>((
+  ref,
+) {
   return SqliteRecurringRuleRepository(ref.watch(databaseProvider));
 });
 
@@ -415,10 +452,7 @@ final chatSkillRegistryProvider = Provider((ref) {
       listBatches: ref.watch(listImportBatchSnapshotsProvider),
       getBatch: ref.watch(getImportBatchSnapshotProvider),
     ),
-    ExportSkill(
-      exporter: ref.watch(exportLedgerCsvProvider),
-      clock: clock,
-    ),
+    ExportSkill(exporter: ref.watch(exportLedgerCsvProvider), clock: clock),
     AutoBackupSkill(
       store: ref.watch(autoBackupStoreProvider),
       archive: ref.watch(localBackupArchiveProvider),
@@ -703,7 +737,9 @@ final recurringRulesProvider = FutureProvider<List<RecurringRule>>((ref) async {
   }
 });
 
-final dueRecurringBillsProvider = FutureProvider<List<RecurringDueItem>>((ref) async {
+final dueRecurringBillsProvider = FutureProvider<List<RecurringDueItem>>((
+  ref,
+) async {
   ref.watch(ledgerTickProvider);
   try {
     return await ref.watch(listDueRecurringBillsProvider).call();
@@ -721,25 +757,28 @@ final categoryBudgetsProvider = FutureProvider<Map<String, int>>((ref) async {
   }
 });
 
-final categoryBudgetProgressProvider = FutureProvider<List<CategoryBudgetProgress>>((ref) async {
-  ref.watch(ledgerTickProvider);
-  final now = ref.watch(clockProvider).now();
-  final month = DateTime(now.year, now.month);
-  try {
-    final repo = ref.watch(ledgerRepositoryProvider);
-    await repo.ensureSeeded();
-    return const CategoryBudgetCalculator().summarize(
-      categories: await repo.listCategories(),
-      transactions: await repo.listTransactions(),
-      budgets: await ref.watch(categoryBudgetStoreProvider).load(),
-      month: month,
-    );
-  } catch (_) {
-    return const [];
-  }
-});
+final categoryBudgetProgressProvider =
+    FutureProvider<List<CategoryBudgetProgress>>((ref) async {
+      ref.watch(ledgerTickProvider);
+      final now = ref.watch(clockProvider).now();
+      final month = DateTime(now.year, now.month);
+      try {
+        final repo = ref.watch(ledgerRepositoryProvider);
+        await repo.ensureSeeded();
+        return const CategoryBudgetCalculator().summarize(
+          categories: await repo.listCategories(),
+          transactions: await repo.listTransactions(),
+          budgets: await ref.watch(categoryBudgetStoreProvider).load(),
+          month: month,
+        );
+      } catch (_) {
+        return const [];
+      }
+    });
 
-final autoBackupSettingsProvider = FutureProvider<AutoBackupSettings>((ref) async {
+final autoBackupSettingsProvider = FutureProvider<AutoBackupSettings>((
+  ref,
+) async {
   ref.watch(ledgerTickProvider);
   try {
     return await ref.watch(autoBackupStoreProvider).load();
@@ -784,6 +823,39 @@ class SelectedMonth extends Notifier<DateTime> {
 
   void setMonth(DateTime month) {
     state = clampSelectableMonth(month);
+  }
+}
+
+class AnalysisLaunch {
+  const AnalysisLaunch({
+    required this.month,
+    required this.type,
+    required this.token,
+  });
+
+  final DateTime month;
+  final TransactionType type;
+  final int token;
+}
+
+final analysisLaunchProvider =
+    NotifierProvider<AnalysisLaunchNotifier, AnalysisLaunch?>(
+      AnalysisLaunchNotifier.new,
+    );
+
+class AnalysisLaunchNotifier extends Notifier<AnalysisLaunch?> {
+  int _token = 0;
+
+  @override
+  AnalysisLaunch? build() => null;
+
+  void open({required DateTime month, required TransactionType type}) {
+    _token += 1;
+    state = AnalysisLaunch(
+      month: clampSelectableMonth(month),
+      type: type,
+      token: _token,
+    );
   }
 }
 

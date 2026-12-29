@@ -105,6 +105,74 @@ void main() {
     expect(find.text('年度账单'), findsOneWidget);
   });
 
+  testWidgets('privacy toggle hides asset amounts until turned off', (
+    tester,
+  ) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    final budget = InMemoryBudgetStore();
+    await budget.saveMonthlyFen(180000);
+    final clock = FixedClock(DateTime(2026, 12, 23, 9));
+    await AddManualEntry(repo, clock).call(
+      AddManualEntryCommand(
+        type: TransactionType.expense,
+        amountYuan: '18.50',
+        accountId: 'cash',
+        categoryId: 'food',
+        merchant: '面馆',
+        note: '',
+        occurredAt: DateTime(2026, 12, 22, 12),
+      ),
+    );
+    await AddManualEntry(repo, clock).call(
+      AddManualEntryCommand(
+        type: TransactionType.income,
+        amountYuan: '100.00',
+        accountId: 'alipay',
+        categoryId: 'salary',
+        merchant: '工资',
+        note: '',
+        occurredAt: DateTime(2026, 12, 21, 9),
+      ),
+    );
+
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ledgerRepositoryProvider.overrideWithValue(repo),
+          modelSettingsStoreProvider.overrideWithValue(
+            InMemoryModelSettingsStore(),
+          ),
+          budgetStoreProvider.overrideWithValue(budget),
+        ],
+        child: const BookkeepingApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('资产'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('assets-privacy-toggle')), findsOneWidget);
+    expect(find.text('81.50'), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('assets-privacy-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('****'), findsWidgets);
+    expect(find.text('81.50'), findsNothing);
+    expect(find.text('100.00'), findsNothing);
+    expect(find.text('1800.00'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('assets-privacy-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('81.50'), findsWidgets);
+    expect(find.text('****'), findsNothing);
+  });
+
   testWidgets('assets page shows overspend state from actual budget usage', (
     tester,
   ) async {

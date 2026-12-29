@@ -7,7 +7,9 @@ import '../../app/theme/app_overlay_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/app_type.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
+import '../../core/money/privacy_money.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/ledger/entities/category_budget.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
@@ -27,7 +29,8 @@ class AssetsPage extends ConsumerWidget {
     final transactions = ref.watch(transactionsProvider);
     final budgetFen = ref.watch(monthlyBudgetProvider).value ?? 0;
     final categoryBudgets =
-        ref.watch(categoryBudgetProgressProvider).asData?.value ?? const <CategoryBudgetProgress>[];
+        ref.watch(categoryBudgetProgressProvider).asData?.value ??
+        const <CategoryBudgetProgress>[];
 
     if (accounts.hasError && !accounts.hasValue) {
       return AppError(
@@ -46,135 +49,152 @@ class AssetsPage extends ConsumerWidget {
     }
 
     final accountItems = accounts.requireValue;
-        final txItems = transactions.requireValue;
-        final now = ref.watch(clockProvider).now();
-        final monthStart = DateTime(now.year, now.month);
-        final nextMonth = DateTime(now.year, now.month + 1);
-        var expenseFen = 0;
-        for (final tx in txItems) {
-          if (tx.occurredAt.isBefore(monthStart) || !tx.occurredAt.isBefore(nextMonth)) continue;
-          if (tx.type == TransactionType.expense) expenseFen += tx.amount.fen;
-          if (tx.type == TransactionType.refund) expenseFen -= tx.amount.fen;
-        }
-        final expense = Money.fromFen(expenseFen);
-        final balances = const AssetCalculator().balances(accounts: accountItems, transactions: txItems);
-        final total = const AssetCalculator().total(balances);
-        final budgetRatio = budgetFen <= 0 ? 0.0 : (expense.fen / budgetFen).clamp(0.0, 1.0);
-        final remainingFen = budgetFen - expense.fen;
-        final overspent = budgetFen > 0 && expense.fen > budgetFen;
+    final txItems = transactions.requireValue;
+    final now = ref.watch(clockProvider).now();
+    final monthStart = DateTime(now.year, now.month);
+    final nextMonth = DateTime(now.year, now.month + 1);
+    var expenseFen = 0;
+    for (final tx in txItems) {
+      if (tx.occurredAt.isBefore(monthStart) ||
+          !tx.occurredAt.isBefore(nextMonth)) {
+        continue;
+      }
+      if (tx.type == TransactionType.expense) expenseFen += tx.amount.fen;
+      if (tx.type == TransactionType.refund) expenseFen -= tx.amount.fen;
+    }
+    final expense = Money.fromFen(expenseFen);
+    final balances = const AssetCalculator().balances(
+      accounts: accountItems,
+      transactions: txItems,
+    );
+    final total = const AssetCalculator().total(balances);
+    final budgetRatio = budgetFen <= 0
+        ? 0.0
+        : (expense.fen / budgetFen).clamp(0.0, 1.0);
+    final remainingFen = budgetFen - expense.fen;
+    final overspent = budgetFen > 0 && expense.fen > budgetFen;
+    final hideAmounts = ref.watch(privacyHiddenProvider);
 
-        return ColoredBox(
-          color: AppTheme.canvas,
-          child: SafeArea(
-            bottom: false,
-            child: RefreshScaffold(
-            onRefresh: () async {
-              ref.invalidate(accountsProvider);
-              ref.invalidate(transactionsProvider);
-              ref.invalidate(summaryProvider);
-              ref.invalidate(monthlyBudgetProvider);
-              ref.invalidate(categoryBudgetProgressProvider);
-              try {
-                await Future.wait([
-                  ref.read(accountsProvider.future),
-                  ref.read(transactionsProvider.future),
-                  ref.read(monthlyBudgetProvider.future),
-                  ref.read(categoryBudgetProgressProvider.future),
-                ]);
-              } catch (_) {
-                rethrow;
-              }
-            },
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(
-                20,
-                16,
-                20,
-                MediaQuery.paddingOf(context).bottom + 124,
-              ),
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '资产',
-                        style: AppType.pageStyle(),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(builder: (_) => const AccountsPage()),
-                        );
-                      },
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppTheme.primary,
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                        minimumSize: const Size(44, 44),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text('管理支付方式', style: TextStyle(fontWeight: FontWeight.w600)),
-                          SizedBox(width: 2),
-                          Icon(Icons.chevron_right_rounded, size: 18),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '按已记账流水估算各支付方式结余',
-                  style: AppType.captionStyle(),
-                ),
-                const SizedBox(height: 18),
-                _NetAssetCard(total: total),
-                const SizedBox(height: 16),
-                if (balances.isEmpty)
-                  const _EmptyAccountsCard()
-                else
-                  ...balances.map((item) => _AccountBalanceCard(item: item)),
-                const SizedBox(height: 6),
-                _BudgetCard(
-                  budgetFen: budgetFen,
-                  expense: expense,
-                  remainingFen: remainingFen,
-                  ratio: budgetRatio,
-                  overspent: overspent,
-                  onEdit: () => _editBudget(context, budgetFen),
-                ),
-                const SizedBox(height: 14),
-                _CategoryBudgetCard(
-                  items: categoryBudgets,
-                  onManage: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const CategoryBudgetsPage()),
-                    );
-                  },
-                ),
-                const SizedBox(height: 14),
-                _AnnualBillsEntry(
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => BillsPage(
-                          onOpenMonth: (month) {
-                            Navigator.of(context).pop();
-                            onOpenMonth?.call(month);
-                          },
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
+    return ColoredBox(
+      color: AppTheme.canvas,
+      child: SafeArea(
+        bottom: false,
+        child: RefreshScaffold(
+          onRefresh: () async {
+            ref.invalidate(accountsProvider);
+            ref.invalidate(transactionsProvider);
+            ref.invalidate(summaryProvider);
+            ref.invalidate(monthlyBudgetProvider);
+            ref.invalidate(categoryBudgetProgressProvider);
+            try {
+              await Future.wait([
+                ref.read(accountsProvider.future),
+                ref.read(transactionsProvider.future),
+                ref.read(monthlyBudgetProvider.future),
+                ref.read(categoryBudgetProgressProvider.future),
+              ]);
+            } catch (_) {
+              rethrow;
+            }
+          },
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              16,
+              20,
+              MediaQuery.paddingOf(context).bottom + 124,
             ),
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text('资产', style: AppType.pageStyle())),
+                  const PrivacyToggleButton(key: Key('assets-privacy-toggle')),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AccountsPage(),
+                        ),
+                      );
+                    },
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.primary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 8,
+                      ),
+                      minimumSize: const Size(44, 44),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '管理支付方式',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        SizedBox(width: 2),
+                        Icon(Icons.chevron_right_rounded, size: 18),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text('按已记账流水估算各支付方式结余', style: AppType.captionStyle()),
+              const SizedBox(height: 18),
+              _NetAssetCard(total: total, hideAmounts: hideAmounts),
+              const SizedBox(height: 16),
+              if (balances.isEmpty)
+                const _EmptyAccountsCard()
+              else
+                ...balances.map(
+                  (item) =>
+                      _AccountBalanceCard(item: item, hideAmounts: hideAmounts),
+                ),
+              const SizedBox(height: 6),
+              _BudgetCard(
+                budgetFen: budgetFen,
+                expense: expense,
+                remainingFen: remainingFen,
+                ratio: budgetRatio,
+                overspent: overspent,
+                hideAmounts: hideAmounts,
+                onEdit: () => _editBudget(context, budgetFen),
+              ),
+              const SizedBox(height: 14),
+              _CategoryBudgetCard(
+                items: categoryBudgets,
+                hideAmounts: hideAmounts,
+                onManage: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CategoryBudgetsPage(),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              _AnnualBillsEntry(
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => BillsPage(
+                        onOpenMonth: (month) {
+                          Navigator.of(context).pop();
+                          onOpenMonth?.call(month);
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
-          ),
-        );
+        ),
+      ),
+    );
   }
 
   Future<void> _editBudget(BuildContext context, int currentFen) async {
@@ -189,9 +209,10 @@ const _negativeAmount = Color(0xFFE87868);
 const _netAssetSurface = Color(0xFF111B2B);
 
 class _NetAssetCard extends StatelessWidget {
-  const _NetAssetCard({required this.total});
+  const _NetAssetCard({required this.total, required this.hideAmounts});
 
   final Money total;
+  final bool hideAmounts;
 
   @override
   Widget build(BuildContext context) {
@@ -220,7 +241,7 @@ class _NetAssetCard extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                total.formatYuan(withSymbol: false),
+                privacyYuan(total, hidden: hideAmounts),
                 maxLines: 1,
                 style: AppType.displayStyle(
                   color: negative ? _negativeAmount : Colors.white,
@@ -240,9 +261,10 @@ class _NetAssetCard extends StatelessWidget {
 }
 
 class _AccountBalanceCard extends StatelessWidget {
-  const _AccountBalanceCard({required this.item});
+  const _AccountBalanceCard({required this.item, required this.hideAmounts});
 
   final AccountBalance item;
+  final bool hideAmounts;
 
   @override
   Widget build(BuildContext context) {
@@ -262,7 +284,11 @@ class _AccountBalanceCard extends StatelessWidget {
               item.account.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.ink),
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
+                color: AppTheme.ink,
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -272,7 +298,7 @@ class _AccountBalanceCard extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
               child: Text(
-                item.balance.formatYuan(withSymbol: false),
+                privacyYuan(item.balance, hidden: hideAmounts),
                 maxLines: 1,
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
@@ -313,10 +339,12 @@ class _EmptyAccountsCard extends StatelessWidget {
 class _CategoryBudgetCard extends StatelessWidget {
   const _CategoryBudgetCard({
     required this.items,
+    required this.hideAmounts,
     required this.onManage,
   });
 
   final List<CategoryBudgetProgress> items;
+  final bool hideAmounts;
   final VoidCallback onManage;
 
   @override
@@ -334,7 +362,10 @@ class _CategoryBudgetCard extends StatelessWidget {
           Row(
             children: [
               const Expanded(
-                child: Text('分类预算', style: TextStyle(fontWeight: FontWeight.w700)),
+                child: Text(
+                  '分类预算',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
               TextButton(onPressed: onManage, child: const Text('管理')),
             ],
@@ -344,7 +375,11 @@ class _CategoryBudgetCard extends StatelessWidget {
               padding: EdgeInsets.only(bottom: 8),
               child: Text(
                 '还没有分类预算。可以给餐饮、交通这些支出设每月上限。',
-                style: TextStyle(color: AppTheme.muted, fontSize: 12, height: 1.4),
+                style: TextStyle(
+                  color: AppTheme.muted,
+                  fontSize: 12,
+                  height: 1.4,
+                ),
               ),
             )
           else
@@ -358,9 +393,11 @@ class _CategoryBudgetCard extends StatelessWidget {
                       children: [
                         Expanded(child: Text(item.categoryName)),
                         Text(
-                          '${Money.fromFen(item.spentFen).formatYuan(withSymbol: false)} / ${Money.fromFen(item.budgetFen).formatYuan(withSymbol: false)}',
+                          '${privacyFen(item.spentFen, hidden: hideAmounts)} / ${privacyFen(item.budgetFen, hidden: hideAmounts)}',
                           style: TextStyle(
-                            color: item.overspent ? AppTheme.expense : AppTheme.secondary,
+                            color: item.overspent
+                                ? AppTheme.expense
+                                : AppTheme.secondary,
                             fontSize: 12,
                           ),
                         ),
@@ -372,7 +409,9 @@ class _CategoryBudgetCard extends StatelessWidget {
                       child: LinearProgressIndicator(
                         value: item.ratio,
                         minHeight: 6,
-                        color: item.overspent ? AppTheme.expense : AppTheme.primary,
+                        color: item.overspent
+                            ? AppTheme.expense
+                            : AppTheme.primary,
                         backgroundColor: AppTheme.chip,
                       ),
                     ),
@@ -392,6 +431,7 @@ class _BudgetCard extends StatelessWidget {
     required this.remainingFen,
     required this.ratio,
     required this.overspent,
+    required this.hideAmounts,
     required this.onEdit,
   });
 
@@ -400,6 +440,7 @@ class _BudgetCard extends StatelessWidget {
   final int remainingFen;
   final double ratio;
   final bool overspent;
+  final bool hideAmounts;
   final VoidCallback onEdit;
 
   @override
@@ -418,7 +459,11 @@ class _BudgetCard extends StatelessWidget {
               const Expanded(
                 child: Text(
                   '本月预算',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.ink),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                    color: AppTheme.ink,
+                  ),
                 ),
               ),
               TextButton(
@@ -450,19 +495,24 @@ class _BudgetCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('已使用', style: TextStyle(color: AppTheme.muted, fontSize: 11)),
+                        const Text(
+                          '已使用',
+                          style: TextStyle(color: AppTheme.muted, fontSize: 11),
+                        ),
                         const SizedBox(height: 4),
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            expense.formatYuan(withSymbol: false),
+                            privacyYuan(expense, hidden: hideAmounts),
                             maxLines: 1,
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w800,
                               color: overspent ? _negativeAmount : AppTheme.ink,
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         ),
@@ -473,10 +523,13 @@ class _BudgetCard extends StatelessWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      const Text('预算总额', style: TextStyle(color: AppTheme.muted, fontSize: 11)),
+                      const Text(
+                        '预算总额',
+                        style: TextStyle(color: AppTheme.muted, fontSize: 11),
+                      ),
                       const SizedBox(height: 4),
                       Text(
-                        Money.fromFen(budgetFen).formatYuan(withSymbol: false),
+                        privacyFen(budgetFen, hidden: hideAmounts),
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           color: AppTheme.secondary,
@@ -504,8 +557,8 @@ class _BudgetCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               overspent
-                  ? '已超支 ${Money.fromFen(-remainingFen).formatYuan(withSymbol: false)}'
-                  : '剩余预算 ${Money.fromFen(remainingFen).formatYuan(withSymbol: false)}',
+                  ? '已超支 ${privacyFen(-remainingFen, hidden: hideAmounts)}'
+                  : '剩余预算 ${privacyFen(remainingFen, hidden: hideAmounts)}',
               style: TextStyle(
                 color: overspent ? _negativeAmount : AppTheme.muted,
                 fontSize: 11,
@@ -541,7 +594,11 @@ class _AnnualBillsEntry extends StatelessWidget {
               Expanded(
                 child: Text(
                   '查看年度账单',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.ink),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                    color: AppTheme.ink,
+                  ),
                 ),
               ),
               Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
@@ -596,7 +653,9 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
   void initState() {
     super.initState();
     _controller = TextEditingController(
-      text: widget.currentFen <= 0 ? '' : Money.fromFen(widget.currentFen).formatYuan(withSymbol: false),
+      text: widget.currentFen <= 0
+          ? ''
+          : Money.fromFen(widget.currentFen).formatYuan(withSymbol: false),
     );
   }
 
@@ -622,7 +681,9 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
       _error = null;
     });
     try {
-      await ref.read(budgetStoreProvider).saveMonthlyFen(parsed.requireValue.fen);
+      await ref
+          .read(budgetStoreProvider)
+          .saveMonthlyFen(parsed.requireValue.fen);
       ref.read(ledgerTickProvider.notifier).bump();
       if (!mounted) return;
       Navigator.pop(context, parsed.requireValue.fen);
@@ -672,7 +733,11 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
             controller: _controller,
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: colors.ink),
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+              color: colors.ink,
+            ),
             decoration: InputDecoration(
               labelText: '金额',
               prefixText: '¥  ',

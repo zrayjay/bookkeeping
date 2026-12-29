@@ -7,7 +7,9 @@ import '../../app/theme/app_theme.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_toast.dart';
 import '../../app/widgets/app_widgets.dart';
+import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
+import '../../core/money/privacy_money.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
@@ -54,7 +56,9 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
     _session = LedgerQuerySession(
       initialQuery: TransactionQuery(
         timeScope: widget.initialImportBatchId == null
-            ? (month == null ? widget.initialTimeScope : TransactionTimeScope.month)
+            ? (month == null
+                  ? widget.initialTimeScope
+                  : TransactionTimeScope.month)
             : TransactionTimeScope.all,
         month: month,
         importBatchId: widget.initialImportBatchId,
@@ -70,7 +74,8 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
     super.dispose();
   }
 
-  TransactionQuery get _query => _session.query.copyWith(keyword: _keyword.text);
+  TransactionQuery get _query =>
+      _session.query.copyWith(keyword: _keyword.text);
 
   void _updateQuery(TransactionQuery next) {
     setState(() {
@@ -108,64 +113,73 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
         }
       },
       child: Scaffold(
-      backgroundColor: AppTheme.canvas,
-      appBar: AppBar(
-        title: Text(
-          _selection.active
-              ? '已选 ${_selection.count} 笔'
-              : (widget.initialImportBatchId == null ? '账单整理' : '本次导入'),
+        backgroundColor: AppTheme.canvas,
+        appBar: AppBar(
+          title: Text(
+            _selection.active
+                ? '已选 ${_selection.count} 笔'
+                : (widget.initialImportBatchId == null ? '账单整理' : '本次导入'),
+          ),
+          actions: [
+            if (!_selection.active)
+              const PrivacyToggleButton(key: Key('manage-privacy-toggle')),
+            if (!_selection.active)
+              IconButton(
+                tooltip: '导入记录',
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ImportHistoryPage(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.history_rounded),
+              ),
+            if (_selection.active) ...[
+              TextButton(
+                onPressed: () => setState(() {
+                  _selection.selectAll(currentItems.map((item) => item.id));
+                }),
+                child: const Text('全选'),
+              ),
+              TextButton(
+                onPressed: () => setState(_selection.exit),
+                child: const Text('取消'),
+              ),
+            ] else
+              TextButton(
+                onPressed: () {
+                  if (currentItems.isEmpty) {
+                    showAppToast(context, '没有可选择的账单');
+                    return;
+                  }
+                  setState(_selection.enter);
+                },
+                child: const Text('选择'),
+              ),
+          ],
         ),
-        actions: [
-          if (!_selection.active)
-            IconButton(
-              tooltip: '导入记录',
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const ImportHistoryPage()),
-                );
-              },
-              icon: const Icon(Icons.history_rounded),
-            ),
-          if (_selection.active) ...[
-            TextButton(
-              onPressed: () => setState(() {
-                _selection.selectAll(currentItems.map((item) => item.id));
-              }),
-              child: const Text('全选'),
-            ),
-            TextButton(
-              onPressed: () => setState(_selection.exit),
-              child: const Text('取消'),
-            ),
-          ] else
-            TextButton(
-              onPressed: () {
-                if (currentItems.isEmpty) {
-                  showAppToast(context, '没有可选择的账单');
-                  return;
-                }
-                setState(_selection.enter);
-              },
-              child: const Text('选择'),
-            ),
-        ],
-      ),
-      body: _buildBody(transactions, categories, accounts),
-      bottomNavigationBar: _selection.active
-          ? LedgerSelectionBar(
-              selectedCount: _selection.count,
-              busy: false,
-              onDelete: () => _runAction(const DeleteLedgerBatchAction(), currentItems),
-              onRecategorize: () => _runAction(
-                RecategorizeLedgerBatchAction(categories: categories.value ?? const []),
-                currentItems,
-              ),
-              onReaccount: () => _runAction(
-                ReaccountLedgerBatchAction(accounts: accounts.value ?? const []),
-                currentItems,
-              ),
-            )
-          : null,
+        body: _buildBody(transactions, categories, accounts),
+        bottomNavigationBar: _selection.active
+            ? LedgerSelectionBar(
+                selectedCount: _selection.count,
+                busy: false,
+                onDelete: () =>
+                    _runAction(const DeleteLedgerBatchAction(), currentItems),
+                onRecategorize: () => _runAction(
+                  RecategorizeLedgerBatchAction(
+                    categories: categories.value ?? const [],
+                  ),
+                  currentItems,
+                ),
+                onReaccount: () => _runAction(
+                  ReaccountLedgerBatchAction(
+                    accounts: accounts.value ?? const [],
+                  ),
+                  currentItems,
+                ),
+              )
+            : null,
       ),
     );
   }
@@ -228,8 +242,9 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
           query: _session.query,
           categories: categories.value ?? const [],
           accounts: accounts.value ?? const [],
-          resultLabel: invalid?.message ??
-              '共 ${result!.count} 笔  支出 ${result.expense.formatYuan(withSymbol: false)}  收入 ${result.income.formatYuan(withSymbol: false)}',
+          resultLabel:
+              invalid?.message ??
+              '共 ${result!.count} 笔  支出 ${privacyYuan(result.expense, hidden: ref.watch(privacyHiddenProvider))}  收入 ${privacyYuan(result.income, hidden: ref.watch(privacyHiddenProvider))}',
           onKeywordChanged: (_) => setState(() {}),
           onTimeScopeSelected: (index) async {
             if (index == 2) {
@@ -238,7 +253,9 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
             }
             _updateQuery(
               _session.query.copyWith(
-                timeScope: index == 0 ? TransactionTimeScope.month : TransactionTimeScope.all,
+                timeScope: index == 0
+                    ? TransactionTimeScope.month
+                    : TransactionTimeScope.all,
                 month: widget.initialMonth ?? ref.read(selectedMonthProvider),
               ),
             );
@@ -266,30 +283,30 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
           child: invalid != null
               ? Center(child: Text(invalid.message))
               : result!.items.isEmpty
-                  ? ListView(
-                      children: const [
-                        SizedBox(height: 48),
-                        EmptyState(
-                          icon: Icons.search_off_rounded,
-                          title: '没有符合条件的账单',
-                          message: '换个关键词或清除筛选后再试。',
-                        ),
-                      ],
-                    )
-                  : LedgerGroupedList(
-                      items: result.items,
-                      categories: categories.value ?? const [],
-                      selecting: _selection.active,
-                      selectedIds: _selection.ids,
-                      onToggle: (tx) => setState(() => _selection.toggle(tx.id)),
-                      onOpen: (tx) {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => RecordPage(transaction: tx),
-                          ),
-                        );
-                      },
+              ? ListView(
+                  children: const [
+                    SizedBox(height: 48),
+                    EmptyState(
+                      icon: Icons.search_off_rounded,
+                      title: '没有符合条件的账单',
+                      message: '换个关键词或清除筛选后再试。',
                     ),
+                  ],
+                )
+              : LedgerGroupedList(
+                  items: result.items,
+                  categories: categories.value ?? const [],
+                  selecting: _selection.active,
+                  selectedIds: _selection.ids,
+                  onToggle: (tx) => setState(() => _selection.toggle(tx.id)),
+                  onOpen: (tx) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => RecordPage(transaction: tx),
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -359,7 +376,9 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
       ],
     );
     if (picked == null) return;
-    _updateQuery(_session.query.copyWith(categoryId: picked.isEmpty ? null : picked));
+    _updateQuery(
+      _session.query.copyWith(categoryId: picked.isEmpty ? null : picked),
+    );
   }
 
   Future<void> _pickAccount(List<Account> accounts) async {
@@ -378,7 +397,9 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
       ],
     );
     if (picked == null) return;
-    _updateQuery(_session.query.copyWith(accountId: picked.isEmpty ? null : picked));
+    _updateQuery(
+      _session.query.copyWith(accountId: picked.isEmpty ? null : picked),
+    );
   }
 
   Future<void> _pickSource() async {
@@ -412,13 +433,17 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
           children: [
             TextField(
               controller: _minAmount,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: const InputDecoration(labelText: '最低金额'),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _maxAmount,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: const InputDecoration(labelText: '最高金额'),
             ),
             const SizedBox(height: 16),

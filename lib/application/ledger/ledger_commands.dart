@@ -8,8 +8,10 @@ import '../../core/time/clock.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_summary.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
+import '../../domain/ledger/entities/period_bill.dart';
 import '../../domain/ledger/repositories/ledger_repository.dart';
 import '../../domain/ledger/services/ledger_calculator.dart';
+import '../../domain/ledger/services/period_bill_calculator.dart';
 
 class AddManualEntryCommand {
   const AddManualEntryCommand({
@@ -34,7 +36,8 @@ class AddManualEntryCommand {
 }
 
 class AddManualEntry {
-  AddManualEntry(this._repository, this._clock, {Uuid? uuid}) : _uuid = uuid ?? const Uuid();
+  AddManualEntry(this._repository, this._clock, {Uuid? uuid})
+    : _uuid = uuid ?? const Uuid();
 
   final LedgerRepository _repository;
   final Clock _clock;
@@ -50,8 +53,11 @@ class AddManualEntry {
       return const Failure(AppFailure(FailureCode.invalidAmount, '金额必须大于 0'));
     }
     if (command.type == TransactionType.transfer &&
-        (command.counterAccountId == null || command.counterAccountId == command.accountId)) {
-      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式'));
+        (command.counterAccountId == null ||
+            command.counterAccountId == command.accountId)) {
+      return const Failure(
+        AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式'),
+      );
     }
     final refs = await _validateRefs(
       repository: _repository,
@@ -71,7 +77,9 @@ class AddManualEntry {
       accountId: command.accountId,
       counterAccountId: command.counterAccountId,
       categoryId: command.categoryId,
-      merchant: command.merchant.trim().isEmpty ? '未填写商户' : command.merchant.trim(),
+      merchant: command.merchant.trim().isEmpty
+          ? '未填写商户'
+          : command.merchant.trim(),
       note: command.note.trim(),
       source: EntrySource.manual,
       fingerprint: 'manual-${_uuid.v4()}',
@@ -117,7 +125,9 @@ class UpdateTransaction {
   final LedgerRepository _repository;
   final Clock _clock;
 
-  Future<Result<LedgerTransaction>> call(UpdateTransactionCommand command) async {
+  Future<Result<LedgerTransaction>> call(
+    UpdateTransactionCommand command,
+  ) async {
     final existing = await _repository.findTransaction(command.id);
     if (existing == null) {
       return const Failure(AppFailure(FailureCode.notFound, '记录不存在'));
@@ -131,8 +141,11 @@ class UpdateTransaction {
       return const Failure(AppFailure(FailureCode.invalidAmount, '金额必须大于 0'));
     }
     if (command.type == TransactionType.transfer &&
-        (command.counterAccountId == null || command.counterAccountId == command.accountId)) {
-      return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式'));
+        (command.counterAccountId == null ||
+            command.counterAccountId == command.accountId)) {
+      return const Failure(
+        AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式'),
+      );
     }
 
     final refs = await _validateRefs(
@@ -144,13 +157,17 @@ class UpdateTransaction {
     );
     if (refs != null) return Failure(refs);
 
-    final merchant = command.merchant.trim().isEmpty ? '未填写商户' : command.merchant.trim();
+    final merchant = command.merchant.trim().isEmpty
+        ? '未填写商户'
+        : command.merchant.trim();
     final updated = existing.copyWith(
       type: command.type,
       amount: money,
       occurredAt: command.occurredAt,
       accountId: command.accountId,
-      counterAccountId: command.type == TransactionType.transfer ? command.counterAccountId : null,
+      counterAccountId: command.type == TransactionType.transfer
+          ? command.counterAccountId
+          : null,
       categoryId: command.categoryId,
       merchant: merchant,
       note: command.note.trim(),
@@ -177,7 +194,8 @@ Future<AppFailure?> _validateRefs({
     return const AppFailure(FailureCode.invalidAccount, '请选择支付方式');
   }
   if (type == TransactionType.transfer) {
-    if (counterAccountId == null || accounts.every((item) => item.id != counterAccountId)) {
+    if (counterAccountId == null ||
+        accounts.every((item) => item.id != counterAccountId)) {
       return const AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式');
     }
   }
@@ -186,7 +204,9 @@ Future<AppFailure?> _validateRefs({
   if (category.isEmpty) {
     return const AppFailure(FailureCode.invalidCategory, '请选择分类');
   }
-  final expectedType = type == TransactionType.income ? TransactionType.income : TransactionType.expense;
+  final expectedType = type == TransactionType.income
+      ? TransactionType.income
+      : TransactionType.expense;
   if (category.first.type != expectedType) {
     return const AppFailure(FailureCode.invalidCategory, '分类和收支类型不一致');
   }
@@ -209,12 +229,18 @@ DateTime _editedAt(DateTime createdAt, DateTime now) {
 }
 
 class QueryLedger {
-  QueryLedger(this._repository, this._clock, {LedgerCalculator? calculator})
-      : _calculator = calculator ?? const LedgerCalculator();
+  QueryLedger(
+    this._repository,
+    this._clock, {
+    LedgerCalculator? calculator,
+    PeriodBillCalculator? periodBills,
+  }) : _calculator = calculator ?? const LedgerCalculator(),
+       _periodBills = periodBills ?? const PeriodBillCalculator();
 
   final LedgerRepository _repository;
   final Clock _clock;
   final LedgerCalculator _calculator;
+  final PeriodBillCalculator _periodBills;
 
   Future<LedgerSummary> summary({DateTime? month}) async {
     final transactions = await _repository.listTransactions();
@@ -227,5 +253,21 @@ class QueryLedger {
     );
   }
 
-  Future<List<LedgerTransaction>> transactions() => _repository.listTransactions();
+  Future<MonthlyBillSummary> monthlyBills({required int year}) async {
+    return _periodBills.monthly(
+      transactions: await _repository.listTransactions(),
+      year: year,
+      now: _clock.now(),
+    );
+  }
+
+  Future<AnnualBillSummary> annualBills() async {
+    return _periodBills.annual(
+      transactions: await _repository.listTransactions(),
+      now: _clock.now(),
+    );
+  }
+
+  Future<List<LedgerTransaction>> transactions() =>
+      _repository.listTransactions();
 }

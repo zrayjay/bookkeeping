@@ -593,7 +593,7 @@ class _AnnualBillsEntry extends StatelessWidget {
               SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  '查看年度账单',
+                  '查看账单',
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 14,

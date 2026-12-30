@@ -83,7 +83,7 @@ void main() {
     expect(find.text('18.50'), findsWidgets);
     expect(find.text('1800.00'), findsOneWidget);
     expect(find.text('剩余预算 1781.50'), findsOneWidget);
-    expect(find.text('查看年度账单'), findsOneWidget);
+    expect(find.text('查看账单'), findsOneWidget);
 
     await tester.tap(find.text('管理支付方式'));
     await tester.pumpAndSettle();
@@ -97,12 +97,14 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('查看年度账单'), 240);
+    await tester.scrollUntilVisible(find.text('查看账单'), 240);
     await tester.drag(find.byType(ListView), const Offset(0, -180));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('查看年度账单'));
+    await tester.tap(find.text('查看账单'));
     await tester.pumpAndSettle();
-    expect(find.text('年度账单'), findsOneWidget);
+    expect(find.text('账单'), findsOneWidget);
+    expect(find.text('月账单'), findsOneWidget);
+    expect(find.text('年账单'), findsOneWidget);
   });
 
   testWidgets('privacy toggle hides asset amounts until turned off', (

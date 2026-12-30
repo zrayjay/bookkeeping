@@ -52,6 +52,7 @@ import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_summary.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
+import '../../domain/ledger/entities/period_bill.dart';
 import '../../domain/ledger/import/import_file_picker.dart';
 import '../../domain/capture/ports/incoming_capture_source.dart';
 import '../../domain/ledger/entities/category_budget.dart';
@@ -874,6 +875,21 @@ final transactionsProvider = FutureProvider<List<LedgerTransaction>>((
   final repo = ref.watch(ledgerRepositoryProvider);
   await repo.ensureSeeded();
   return repo.listTransactions();
+});
+
+final monthlyBillsProvider = FutureProvider<MonthlyBillSummary>((ref) async {
+  ref.watch(ledgerTickProvider);
+  final year = ref.watch(selectedMonthProvider).year;
+  final repo = ref.watch(ledgerRepositoryProvider);
+  await repo.ensureSeeded();
+  return ref.watch(queryLedgerProvider).monthlyBills(year: year);
+});
+
+final annualBillsProvider = FutureProvider<AnnualBillSummary>((ref) async {
+  ref.watch(ledgerTickProvider);
+  final repo = ref.watch(ledgerRepositoryProvider);
+  await repo.ensureSeeded();
+  return ref.watch(queryLedgerProvider).annualBills();
 });
 
 final draftsProvider = FutureProvider<List<CaptureDraft>>((ref) async {

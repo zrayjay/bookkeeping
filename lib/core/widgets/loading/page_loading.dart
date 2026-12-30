@@ -4,10 +4,7 @@ import 'loading_theme.dart';
 import 'skeleton_loading.dart';
 
 class PageLoading extends StatelessWidget {
-  const PageLoading({
-    super.key,
-    required this.child,
-  });
+  const PageLoading({super.key, required this.child});
 
   final Widget child;
 
@@ -116,7 +113,12 @@ class AssetsPageSkeleton extends StatelessWidget {
     return PageLoading(
       child: ListView(
         physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 16, 20, 24),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          MediaQuery.paddingOf(context).top + 16,
+          20,
+          24,
+        ),
         children: [
           const SkeletonBone(width: 72, height: 28, radius: 10),
           const SizedBox(height: 16),
@@ -155,8 +157,16 @@ class BillsPageSkeleton extends StatelessWidget {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
+          const Row(
+            children: [
+              SkeletonBone(width: 72, height: 20),
+              SizedBox(width: 12),
+              Expanded(child: SkeletonBone(height: 36, radius: 14)),
+            ],
+          ),
+          const SizedBox(height: 16),
           Container(
-            height: 168,
+            height: 148,
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               color: theme.surface,
@@ -165,7 +175,7 @@ class BillsPageSkeleton extends StatelessWidget {
             child: const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SkeletonBone(width: 72, height: 20),
+                SkeletonBone(width: 72, height: 16),
                 SizedBox(height: 16),
                 SkeletonBone(width: 140, height: 32, radius: 10),
                 SizedBox(height: 18),
@@ -226,10 +236,7 @@ class FormPageSkeleton extends StatelessWidget {
 }
 
 class SheetLoading extends StatelessWidget {
-  const SheetLoading({
-    super.key,
-    this.height = 168,
-  });
+  const SheetLoading({super.key, this.height = 168});
 
   final double height;
 

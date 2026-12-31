@@ -18,6 +18,7 @@ import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/recurring_rule.dart';
+import '../../domain/ledger/services/transfer_account_policy.dart';
 import '../../application/ledger/recurring_commands.dart';
 
 class RecurringPage extends ConsumerWidget {
@@ -478,7 +479,11 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
             onTap: () => _pickAccount(
               title: _type == TransactionType.transfer ? '选择转出方式' : '选择支付方式',
               current: _accountId,
-              onPicked: (value) => setState(() => _accountId = value),
+              // 换了转出账户后，原来的转入不能还是它自己。
+              onPicked: (value) => setState(() {
+                _accountId = value;
+                if (_counterAccountId == value) _counterAccountId = null;
+              }),
             ),
           ),
           if (_type == TransactionType.transfer) ...[
@@ -487,9 +492,11 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
               label: '转入方式',
               value: _counterAccountId,
               labelOf: (id) => _accountName(id),
+              // 当前的转出账户留在转入列表里，但置灰、不能选。
               onTap: () => _pickAccount(
                 title: '选择转入方式',
                 current: _counterAccountId,
+                excludeId: _accountId,
                 onPicked: (value) => setState(() => _counterAccountId = value),
               ),
             ),
@@ -560,9 +567,12 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
     if (picked != null && mounted) setState(() => _startAt = picked);
   }
 
+  /// 从底部弹层里选一个账户。[excludeId] 是当前的转出账户：
+  /// 它留在列表里但置灰、不能选（转账不能转给同一个账户）。
   Future<void> _pickAccount({
     required String title,
     required String? current,
+    String? excludeId,
     required ValueChanged<String> onPicked,
   }) async {
     final accounts =
@@ -574,15 +584,20 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
         title: title,
         current: current,
         options: [
-          for (final account in [...accounts]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
+          for (final target in TransferAccountPolicy.instance.targets(
+            [...accounts]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
+            fromAccountId: excludeId,
+          ))
             _SheetOption(
-              value: account.id,
-              label: account.name,
+              value: target.account.id,
+              label: target.account.name,
               leading: AccountIconBadge(
-                account: account,
+                account: target.account,
                 size: 34,
                 iconSize: 17,
               ),
+              // 这一行就是当前的转出账户：留在列表里但置灰，不能转给自己。
+              blocked: !target.selectable,
             ),
         ],
       ),
@@ -767,11 +782,15 @@ class _SheetOption<T> {
     required this.value,
     required this.label,
     this.leading,
+    this.blocked = false,
   });
 
   final T value;
   final String label;
   final Widget? leading;
+
+  /// 留在列表里但置灰、点不动。
+  final bool blocked;
 }
 
 /// 选项列表弹层：沿用 App 里「选支付方式 / 选分类」的列表样式。
@@ -799,16 +818,28 @@ class _OptionSheet<T> extends StatelessWidget {
               minLeadingWidth: 4,
               minVerticalPadding: 8,
               // 没有图标的选项不留缩进，文字与弹层左边缘对齐。
-              leading: option.leading ?? const SizedBox(width: 0, height: 34),
+              // 置灰的选项连图标一起变淡。
+              leading: option.leading == null
+                  ? const SizedBox(width: 0, height: 34)
+                  : Opacity(
+                      opacity: option.blocked ? 0.35 : 1,
+                      child: option.leading,
+                    ),
               horizontalTitleGap: option.leading == null ? 0 : 12,
               title: Text(
                 option.label,
-                style: AppType.bodyStyle(weight: FontWeight.w500),
+                style: AppType.bodyStyle(
+                  weight: FontWeight.w500,
+                  color: option.blocked ? AppTheme.muted : AppTheme.ink,
+                ),
               ),
               trailing: option.value == current
                   ? const Icon(Icons.check_rounded, size: 20, color: AppTheme.primary)
                   : null,
-              onTap: () => Navigator.of(context).pop(option.value),
+              enabled: !option.blocked,
+              onTap: option.blocked
+                  ? null
+                  : () => Navigator.of(context).pop(option.value),
             ),
         ],
       ),

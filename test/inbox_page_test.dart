@@ -181,4 +181,94 @@ void main() {
     expect((await repo.listTransactions()).length, 2);
     expect(find.text('没有待确认记录'), findsOneWidget);
   });
+
+  testWidgets('draft editor greys out the from account among transfer targets', (
+    tester,
+  ) async {
+    final repo = InMemoryLedgerRepository();
+    await repo.ensureSeeded();
+    await repo.saveDraft(
+      CaptureDraft(
+        id: 'draft-transfer',
+        type: TransactionType.transfer,
+        amount: const Money.fromFen(500),
+        occurredAt: DateTime(2026, 12, 25, 13),
+        accountId: 'wechat',
+        counterAccountId: 'cash',
+        categoryId: 'food',
+        merchant: '模拟转账',
+        note: '',
+        source: EntrySource.screenshot,
+        fingerprint: 'draft-transfer',
+        rawText: 'raw',
+        reason: '模拟核对',
+        status: DraftStatus.pending,
+        createdAt: DateTime(2026, 12, 25, 13),
+      ),
+    );
+    await pumpInbox(tester, repo);
+    // 这个用例靠点 chip 改变选择，点空了必须当场失败，不能只警告。
+    WidgetController.hitTestWarningShouldBeFatal = true;
+    addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+
+    await tester.tap(find.text('修改'));
+    // 弹层打开后一直有动画在跑，pumpAndSettle 等不到头，按固定时长等。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.text('修改待确认'), findsOneWidget);
+
+    // 「转入方式」那一排 chip：在它和「分类」之间的账户。
+    List<ChoiceChip> targets() {
+      final top = tester.getRect(find.text('转入方式')).bottom;
+      return tester
+          .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+          .where(
+            (chip) =>
+                tester.getRect(find.byWidget(chip)).top >= top &&
+                tester.getRect(find.byWidget(chip)).top <
+                    tester.getRect(find.text('分类')).top,
+          )
+          .toList();
+    }
+
+    List<String> labels() =>
+        targets().map((chip) => (chip.label as Text).data!).toList();
+    // 点不动的那些（当前的转出账户）。
+    List<String> blocked() => targets()
+        .where((chip) => chip.onSelected == null)
+        .map((chip) => (chip.label as Text).data!)
+        .toList();
+    List<String> picked() => targets()
+        .where((chip) => chip.selected)
+        .map((chip) => (chip.label as Text).data!)
+        .toList();
+
+    // 从微信转出：微信留在转入里但点不动，选中的是现金。
+    expect(labels(), ['微信', '支付宝', '现金', '银行卡']);
+    expect(blocked(), ['微信']);
+    expect(picked(), ['现金']);
+
+    // 点置灰的微信没有反应。
+    await tester.tap(find.widgetWithText(ChoiceChip, '微信').last);
+    await tester.pump();
+    expect(picked(), ['现金']);
+
+    // 把转出改成现金：原来的转入正好是它自己，要清掉。
+    await tester.tap(find.widgetWithText(ChoiceChip, '现金').first);
+    await tester.pump();
+    expect(labels(), ['微信', '支付宝', '现金', '银行卡']);
+    expect(blocked(), ['现金']);
+    expect(picked(), isEmpty);
+
+    // 能直接存下来：转出现金、转入待选。不清掉原来的转入的话，
+    // 保存会被「转入不能和转出相同」拦下，这次修改就白做了。
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('修改待确认'), findsNothing);
+    expect(find.textContaining('转账需要选择不同的转入方式'), findsNothing);
+
+    final draft = (await repo.listPendingDrafts()).single;
+    expect(draft.accountId, 'cash');
+    expect(draft.counterAccountId, isNull);
+  });
 }

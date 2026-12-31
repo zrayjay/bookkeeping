@@ -6,6 +6,7 @@ import '../../app/di/providers.dart';
 import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/category_visuals.dart';
+import '../../app/widgets/account_choice_chip.dart';
 import '../../app/widgets/app_widgets.dart';
 import '../../app/widgets/glass_segmented_tabs.dart';
 import '../../application/ledger/ledger_commands.dart';
@@ -13,6 +14,7 @@ import '../../core/widgets/loading/button_loading.dart';
 import '../../core/widgets/loading/page_loading.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
+import '../../domain/ledger/services/transfer_account_policy.dart';
 import '../settings/accounts_page.dart';
 import '../settings/categories_page.dart';
 
@@ -443,7 +445,13 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                         avatar: accountIconGlyph(item, size: 18),
                         label: Text(item.name),
                         selected: _accountId == item.id,
-                        onSelected: (_) => setState(() => _accountId = item.id),
+                        onSelected: (_) => setState(() {
+                          _accountId = item.id;
+                          // 换了转出账户后，原来的转入不能还是它自己。
+                          if (_counterAccountId == item.id) {
+                            _counterAccountId = null;
+                          }
+                        }),
                       ),
                     ),
                     ActionChip(
@@ -479,15 +487,18 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      ...accounts.map(
-                        (item) => ChoiceChip(
-                          avatar: accountIconGlyph(item, size: 18),
-                          label: Text(item.name),
-                          selected: _counterAccountId == item.id,
-                          onSelected: (_) =>
-                              setState(() => _counterAccountId = item.id),
+                      for (final target in TransferAccountPolicy.instance.targets(
+                        accounts,
+                        fromAccountId: _accountId,
+                      ))
+                        AccountChoiceChip(
+                          account: target.account,
+                          selected: _counterAccountId == target.account.id,
+                          blocked: !target.selectable,
+                          onSelected: (_) => setState(
+                            () => _counterAccountId = target.account.id,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ],

@@ -301,6 +301,85 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('recurring editor greys out the from account in the target sheet', (
+    tester,
+  ) async {
+    await pumpPage(tester, const RecurringPage());
+    await tester.tap(find.byTooltip('新增周期账'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('转账'));
+    await tester.pumpAndSettle();
+
+    // 选项弹层里某一行的可点状态。
+    ListTile? rowIn(Finder sheet, String label) {
+      final rows = find.descendant(of: sheet, matching: find.byType(ListTile));
+      for (final row in tester.widgetList<ListTile>(rows)) {
+        if ((row.title as Text).data == label) return row;
+      }
+      return null;
+    }
+
+    // 默认从微信转出：转入列表里微信还在，但置灰、点不动。
+    expect(find.text('微信'), findsOneWidget);
+    await tester.tap(find.text('转入方式'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择转入方式'), findsOneWidget);
+    final sheet = find.byType(AppSheetScaffold).last;
+    expect(rowIn(sheet, '微信')!.onTap, isNull);
+    expect(rowIn(sheet, '支付宝')!.onTap, isNotNull);
+    // 置灰的行文字是灰色，其余照常。
+    Color? textColor(Finder sheet, String label) =>
+        (rowIn(sheet, label)!.title as Text).style?.color;
+    expect(textColor(sheet, '微信'), AppTheme.muted);
+    expect(textColor(sheet, '支付宝'), AppTheme.ink);
+    await tester.tap(find.descendant(of: sheet, matching: find.text('微信')));
+    await tester.pumpAndSettle();
+    // 点置灰的行：弹层不关，什么都没选。
+    expect(find.text('选择转入方式'), findsOneWidget);
+    expect(find.text('请选择'), findsOneWidget);
+    await tester.tap(find.descendant(of: sheet, matching: find.text('支付宝')));
+    await tester.pumpAndSettle();
+    expect(find.text('选择转入方式'), findsNothing);
+
+    // 填好金额。此时转出微信、转入支付宝，是一笔合法的转账。
+    await tester.enterText(find.byType(TextField).first, '12.00');
+
+    // 把转出改成支付宝：原来选的转入正好是它自己，要清掉。
+    await tester.tap(find.text('转出方式'));
+    await tester.pumpAndSettle();
+    final fromSheet = find.byType(AppSheetScaffold).last;
+    await tester.tap(find.descendant(of: fromSheet, matching: find.text('支付宝')));
+    await tester.pumpAndSettle();
+    expect(find.text('选择转出方式'), findsNothing);
+    expect(find.text('请选择'), findsOneWidget);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('转账需要选择不同的转入方式'), findsOneWidget);
+
+    // 转入列表里四行都在，置灰的换成了支付宝。
+    await tester.tap(find.text('转入方式'));
+    await tester.pumpAndSettle();
+    final second = find.byType(AppSheetScaffold).last;
+    for (final name in ['微信', '支付宝', '现金', '银行卡']) {
+      expect(rowIn(second, name), isNotNull);
+    }
+    expect(rowIn(second, '支付宝')!.onTap, isNull);
+    expect(rowIn(second, '微信')!.onTap, isNotNull);
+    await tester.tap(find.descendant(of: second, matching: find.text('现金')));
+    await tester.pumpAndSettle();
+    expect(find.text('选择转入方式'), findsNothing);
+
+    // 选好之后能存下来。
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('新增周期账'), findsNothing);
+    final saved = await rules.list();
+    expect(saved, hasLength(1));
+    expect(saved.single.accountId, 'alipay');
+    expect(saved.single.counterAccountId, 'cash');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('auto backup page can enable reminders and list a forced backup', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.text('我的'));

@@ -6,6 +6,7 @@ import '../../app/di/providers.dart';
 import '../../app/theme/account_icon_catalog.dart';
 import '../../app/theme/app_overlay_colors.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/account_choice_chip.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_toast.dart';
 import '../../app/widgets/app_widgets.dart';
@@ -15,6 +16,7 @@ import '../../core/money/privacy_money.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/capture/entities/capture_draft.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
+import '../../domain/ledger/services/transfer_account_policy.dart';
 
 class InboxPage extends ConsumerWidget {
   const InboxPage({super.key});
@@ -437,7 +439,13 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
                   avatar: accountIconGlyph(account, size: 18),
                   label: Text(account.name),
                   selected: _accountId == account.id,
-                  onSelected: (_) => setState(() => _accountId = account.id),
+                  onSelected: (_) => setState(() {
+                    _accountId = account.id;
+                    // 换了转出账户后，原来的转入不能还是它自己。
+                    if (_counterAccountId == account.id) {
+                      _counterAccountId = null;
+                    }
+                  }),
                 ),
             ],
           ),
@@ -449,13 +457,17 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final account in accounts)
-                  ChoiceChip(
-                    avatar: accountIconGlyph(account, size: 18),
-                    label: Text(account.name),
-                    selected: _counterAccountId == account.id,
-                    onSelected: (_) =>
-                        setState(() => _counterAccountId = account.id),
+                for (final target in TransferAccountPolicy.instance.targets(
+                  accounts,
+                  fromAccountId: _accountId,
+                ))
+                  AccountChoiceChip(
+                    account: target.account,
+                    selected: _counterAccountId == target.account.id,
+                    blocked: !target.selectable,
+                    onSelected: (_) => setState(
+                      () => _counterAccountId = target.account.id,
+                    ),
                   ),
               ],
             ),

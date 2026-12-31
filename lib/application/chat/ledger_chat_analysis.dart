@@ -8,8 +8,6 @@ import '../../domain/ledger/repositories/ledger_repository.dart';
 class LedgerChatAnalysis {
   LedgerChatAnalysis(this._repository, this._clock);
 
-  static const minYear = 2020;
-
   final LedgerRepository _repository;
   final Clock _clock;
 
@@ -99,20 +97,21 @@ class LedgerChatAnalysis {
     );
   }
 
+  // 年份没有下限：以前任何一年都能查，只限制不能超过今年。
   int _requireYear(int? year, DateTime now) {
     final resolved = year ?? now.year;
-    if (resolved < minYear || resolved > now.year) {
-      throw ArgumentError('年份只能是 $minYear 到 ${now.year}');
+    if (resolved > now.year) {
+      throw ArgumentError('年份不能超过 ${now.year}');
     }
     return resolved;
   }
 
+  // 月份没有下限：以前任何一个月都能查，只限制不能超过当前月。
   DateTime _requireMonth(DateTime? month, DateTime now) {
     final selected = month ?? DateTime(now.year, now.month);
-    if (selected.year < minYear ||
-        selected.year > now.year ||
-        (selected.year == now.year && selected.month > now.month)) {
-      throw ArgumentError('月份不能超过当前月，也不能早于 $minYear 年');
+    final current = DateTime(now.year, now.month);
+    if (selected.isAfter(current)) {
+      throw ArgumentError('月份不能超过当前月');
     }
     return DateTime(selected.year, selected.month);
   }

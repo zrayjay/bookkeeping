@@ -370,7 +370,7 @@ class _CategoryEditorPageState extends ConsumerState<CategoryEditorPage> {
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
           child: AppButton(
             label: editing ? '保存' : '添加',
             filled: true,

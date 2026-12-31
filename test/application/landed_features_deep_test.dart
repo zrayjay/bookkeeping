@@ -89,6 +89,7 @@ void main() {
       )).isFailure,
       isTrue,
     );
+    // 开始日期没有下限，早于 2020 年的周期账也能保存。
     expect(
       (await save.call(
         SaveRecurringRuleCommand(
@@ -101,8 +102,8 @@ void main() {
           frequency: RecurringFrequency.monthly,
           startAt: DateTime(2019, 12, 31),
         ),
-      )).failure.message,
-      contains('2020'),
+      )).isSuccess,
+      isTrue,
     );
     expect(
       (await save.call(

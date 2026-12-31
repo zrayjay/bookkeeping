@@ -98,4 +98,3 @@ TransactionType categoryTypeFor(TransactionType type) {
 
 bool isIncomeSide(TransactionType type) => type == TransactionType.income;
 
-const transactionQueryEarliest = 2020;

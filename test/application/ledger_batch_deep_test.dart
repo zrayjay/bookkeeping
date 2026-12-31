@@ -160,10 +160,11 @@ void main() {
     expect(result.count, 4);
   });
 
-  test('all-time query hides bills before 2020 and after today', () {
+  test('all-time query keeps bills before 2020 and hides those after today', () {
     final result = matcher.apply(
       transactions: [
         tx(id: 'old', fen: 100, occurredAt: DateTime(2019, 12, 31, 12)),
+        tx(id: 'ancient', fen: 300, occurredAt: DateTime(2008, 6, 1, 12)),
         tx(id: 'ok', fen: 100, occurredAt: DateTime(2020, 1, 1, 12)),
         tx(id: 'future', fen: 100, occurredAt: DateTime(2026, 12, 24, 12)),
       ],
@@ -171,10 +172,13 @@ void main() {
       query: const TransactionQuery(timeScope: TransactionTimeScope.all),
       now: clock.now(),
     );
-    expect(result.items.map((item) => item.id), ['ok']);
+    // 日期不再有下限：补录的旧账也算进来，只有今天以后的才隐藏。
+    expect(result.items.map((item) => item.id), ['ok', 'old', 'ancient']);
+    expect(result.count, 3);
+    expect(result.expense.fen, 500);
   });
 
-  test('search rejects month after the current month and custom dates before 2020', () async {
+  test('search rejects month after the current month and keeps dates before 2020', () async {
     final search = SearchTransactions(repo);
     final futureMonth = await search.call(
       query: TransactionQuery(
@@ -185,6 +189,7 @@ void main() {
     );
     expect(futureMonth.isFailure, isTrue);
 
+    // 自定义范围可以早于 2020。
     final oldCustom = await search.call(
       query: TransactionQuery(
         timeScope: TransactionTimeScope.custom,
@@ -193,10 +198,30 @@ void main() {
       ),
       now: clock.now(),
     );
-    expect(oldCustom.isFailure, isTrue);
+    expect(oldCustom.isSuccess, isTrue);
+
+    // 开始晚于结束、或者结束在今天之后，仍然拒绝。
+    final reversed = await search.call(
+      query: TransactionQuery(
+        timeScope: TransactionTimeScope.custom,
+        from: DateTime(2020, 1, 2),
+        to: DateTime(2019, 12, 31),
+      ),
+      now: clock.now(),
+    );
+    expect(reversed.isFailure, isTrue);
+    final afterToday = await search.call(
+      query: TransactionQuery(
+        timeScope: TransactionTimeScope.custom,
+        from: DateTime(2026, 12, 20),
+        to: DateTime(2026, 12, 25),
+      ),
+      now: clock.now(),
+    );
+    expect(afterToday.isFailure, isTrue);
   });
 
-  test('search rejects month before 2020 and negative amounts', () async {
+  test('search accepts months before 2020 and rejects negative amounts', () async {
     final search = SearchTransactions(repo);
     final month = await search.call(
       query: TransactionQuery(
@@ -205,7 +230,7 @@ void main() {
       ),
       now: clock.now(),
     );
-    expect(month.isFailure, isTrue);
+    expect(month.isSuccess, isTrue);
 
     final negative = await search.call(
       query: const TransactionQuery(minFen: -1, timeScope: TransactionTimeScope.all),

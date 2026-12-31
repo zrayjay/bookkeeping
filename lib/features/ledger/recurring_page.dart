@@ -4,9 +4,12 @@ import 'package:intl/intl.dart';
 
 import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/theme/app_type.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_toast.dart';
 import '../../app/widgets/app_widgets.dart';
+import '../../../app/theme/account_icon_catalog.dart';
+import '../../../app/theme/category_visuals.dart';
 import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
 import '../../core/money/privacy_money.dart';
@@ -468,68 +471,57 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
             decoration: const InputDecoration(labelText: '备注，可选'),
           ),
           const SizedBox(height: 12),
-          _EditorDropdown<String>(
+          _EditorPicker<String>(
             label: _type == TransactionType.transfer ? '转出方式' : '支付方式',
             value: _accountId,
-            items: [
-              for (final account in accounts)
-                DropdownMenuItem(value: account.id, child: Text(account.name)),
-            ],
-            onChanged: (value) => setState(() => _accountId = value),
+            labelOf: (id) => _accountName(id),
+            onTap: () => _pickAccount(
+              title: _type == TransactionType.transfer ? '选择转出方式' : '选择支付方式',
+              current: _accountId,
+              onPicked: (value) => setState(() => _accountId = value),
+            ),
           ),
           if (_type == TransactionType.transfer) ...[
-            const SizedBox(height: 12),
-            _EditorDropdown<String>(
+            const SizedBox(height: 16),
+            _EditorPicker<String>(
               label: '转入方式',
               value: _counterAccountId,
-              items: [
-                for (final account in accounts)
-                  DropdownMenuItem(
-                    value: account.id,
-                    child: Text(account.name),
-                  ),
-              ],
-              onChanged: (value) => setState(() => _counterAccountId = value),
+              labelOf: (id) => _accountName(id),
+              onTap: () => _pickAccount(
+                title: '选择转入方式',
+                current: _counterAccountId,
+                onPicked: (value) => setState(() => _counterAccountId = value),
+              ),
             ),
           ],
-          const SizedBox(height: 12),
-          _EditorDropdown<String>(
+          const SizedBox(height: 16),
+          _EditorPicker<String>(
             label: '分类',
             value: categories.any((item) => item.id == _categoryId)
                 ? _categoryId
                 : null,
-            items: [
-              for (final category in categories)
-                DropdownMenuItem(
-                  value: category.id,
-                  child: Text(category.name),
-                ),
-            ],
-            onChanged: (value) => setState(() => _categoryId = value),
+            labelOf: (id) => _categoryLabel(categories, id),
+            onTap: () => _pickCategory(
+              onPicked: (value) => setState(() => _categoryId = value),
+            ),
           ),
-          const SizedBox(height: 12),
-          _EditorDropdown<RecurringFrequency>(
+          const SizedBox(height: 16),
+          _EditorPicker<RecurringFrequency>(
             label: '重复',
             value: _frequency,
-            items: [
-              for (final frequency in RecurringFrequency.values)
-                DropdownMenuItem(
-                  value: frequency,
-                  child: Text(frequency.label),
-                ),
-            ],
-            onChanged: (value) {
-              if (value != null) setState(() => _frequency = value);
-            },
+            labelOf: (item) => item.label,
+            onTap: () => _pickFrequency(
+              onPicked: (value) => setState(() => _frequency = value),
+            ),
           ),
-          const SizedBox(height: 12),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(widget.rule == null ? '开始日期' : '下次到期'),
-            subtitle: Text(DateFormat('yyyy年M月d日').format(_startAt)),
-            trailing: const Icon(Icons.calendar_month_rounded),
+          const SizedBox(height: 16),
+          _EditorPicker<DateTime>(
+            label: widget.rule == null ? '开始日期' : '下次到期',
+            value: _startAt,
+            labelOf: (value) => DateFormat('yyyy年M月d日').format(value),
             onTap: _pickStart,
           ),
+          const SizedBox(height: 20),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('到期自动入账'),
@@ -557,13 +549,110 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
   }
 
   Future<void> _pickStart() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _startAt,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(ref.read(clockProvider).now().year + 5),
+    final now = ref.read(clockProvider).now();
+    FocusScope.of(context).unfocus();
+    final picked = await showDatePickerSheet(
+      context,
+      current: _startAt,
+      firstDate: pickerFirstDate,
+      lastDate: DateTime(now.year + 5, 12, 31),
     );
-    if (picked != null) setState(() => _startAt = picked);
+    if (picked != null && mounted) setState(() => _startAt = picked);
+  }
+
+  Future<void> _pickAccount({
+    required String title,
+    required String? current,
+    required ValueChanged<String> onPicked,
+  }) async {
+    final accounts =
+        ref.read(accountsProvider).asData?.value ?? const <Account>[];
+    FocusScope.of(context).unfocus();
+    final picked = await showAppBottomSheet<String>(
+      context: context,
+      builder: (context) => _OptionSheet<String>(
+        title: title,
+        current: current,
+        options: [
+          for (final account in [...accounts]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
+            _SheetOption(
+              value: account.id,
+              label: account.name,
+              leading: AccountIconBadge(
+                account: account,
+                size: 34,
+                iconSize: 17,
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked != null && mounted) onPicked(picked);
+  }
+
+  Future<void> _pickCategory({required ValueChanged<String> onPicked}) async {
+    final categories = _categoriesOfCurrentType();
+    FocusScope.of(context).unfocus();
+    final picked = await showAppBottomSheet<String>(
+      context: context,
+      builder: (context) => _OptionSheet<String>(
+        title: '选择分类',
+        current: _categoryId,
+        options: [
+          for (final category in categories)
+            _SheetOption(
+              value: category.id,
+              label: category.name,
+              leading: _CategoryIcon(category: category),
+            ),
+        ],
+      ),
+    );
+    if (picked != null && mounted) onPicked(picked);
+  }
+
+  Future<void> _pickFrequency({
+    required ValueChanged<RecurringFrequency> onPicked,
+  }) async {
+    FocusScope.of(context).unfocus();
+    final picked = await showAppBottomSheet<RecurringFrequency>(
+      context: context,
+      builder: (context) => _OptionSheet<RecurringFrequency>(
+        title: '选择重复方式',
+        current: _frequency,
+        options: [
+          for (final frequency in RecurringFrequency.values)
+            _SheetOption(value: frequency, label: frequency.label),
+        ],
+      ),
+    );
+    if (picked != null && mounted) onPicked(picked);
+  }
+
+  String _accountName(String id) {
+    final accounts =
+        ref.read(accountsProvider).asData?.value ?? const <Account>[];
+    for (final item in accounts) {
+      if (item.id == id) return item.name;
+    }
+    return '支付方式';
+  }
+
+  String _categoryLabel(List<Category> categories, String id) {
+    for (final item in categories) {
+      if (item.id == id) return item.name;
+    }
+    return '分类';
+  }
+
+  List<Category> _categoriesOfCurrentType() {
+    final categories =
+        ref.read(categoriesProvider).asData?.value ?? const <Category>[];
+    final wanted =
+        _type == TransactionType.income
+            ? TransactionType.income
+            : TransactionType.expense;
+    return categories.where((item) => item.type == wanted).toList();
   }
 
   Future<void> _save() async {
@@ -601,30 +690,149 @@ class _RecurringEditorState extends ConsumerState<_RecurringEditor> {
   }
 }
 
-class _EditorDropdown<T> extends StatelessWidget {
-  const _EditorDropdown({
+/// 编辑表单里的一行「点开选择」：上面字段名，下面当前值。
+/// 外观和输入框一致（同圆角、同边框），字号跟随正文。
+class _EditorPicker<T> extends StatelessWidget {
+  const _EditorPicker({
     required this.label,
     required this.value,
-    required this.items,
-    required this.onChanged,
+    required this.labelOf,
+    required this.onTap,
   });
 
   final String label;
   final T? value;
-  final List<DropdownMenuItem<T>> items;
-  final ValueChanged<T?> onChanged;
+  final String Function(T value) labelOf;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InputDecorator(
-      decoration: InputDecoration(labelText: label),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: value,
-          isExpanded: true,
-          items: items,
-          onChanged: onChanged,
+    final text = value == null ? '' : labelOf(value as T);
+    final placeholder = text.isEmpty;
+    return Material(
+      color: AppTheme.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          height: 60,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppTheme.line),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: AppType.captionStyle(
+                        color: AppTheme.secondary,
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      placeholder ? '请选择' : text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.bodyStyle(
+                        color: placeholder ? AppTheme.muted : AppTheme.ink,
+                        weight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 22,
+                color: AppTheme.muted,
+              ),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _SheetOption<T> {
+  const _SheetOption({
+    required this.value,
+    required this.label,
+    this.leading,
+  });
+
+  final T value;
+  final String label;
+  final Widget? leading;
+}
+
+/// 选项列表弹层：沿用 App 里「选支付方式 / 选分类」的列表样式。
+class _OptionSheet<T> extends StatelessWidget {
+  const _OptionSheet({
+    required this.title,
+    required this.current,
+    required this.options,
+  });
+
+  final String title;
+  final T? current;
+  final List<_SheetOption<T>> options;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppSheetScaffold(
+      title: title,
+      scrollable: true,
+      child: Column(
+        children: [
+          for (final option in options)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              minLeadingWidth: 4,
+              minVerticalPadding: 8,
+              // 没有图标的选项不留缩进，文字与弹层左边缘对齐。
+              leading: option.leading ?? const SizedBox(width: 0, height: 34),
+              horizontalTitleGap: option.leading == null ? 0 : 12,
+              title: Text(
+                option.label,
+                style: AppType.bodyStyle(weight: FontWeight.w500),
+              ),
+              trailing: option.value == current
+                  ? const Icon(Icons.check_rounded, size: 20, color: AppTheme.primary)
+                  : null,
+              onTap: () => Navigator.of(context).pop(option.value),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CategoryIcon extends StatelessWidget {
+  const _CategoryIcon({required this.category});
+
+  final Category category;
+
+  @override
+  Widget build(BuildContext context) {
+    final visual = categoryVisual(category.id, iconKey: category.iconKey);
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: visual.tint.withValues(alpha: 0.12),
+        shape: BoxShape.circle,
+      ),
+      child: Center(
+        child: Icon(visual.icon, size: 18, color: visual.tint),
       ),
     );
   }

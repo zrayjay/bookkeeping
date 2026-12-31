@@ -119,7 +119,7 @@ class _ChatFaqsPageState extends ConsumerState<ChatFaqsPage> {
       body: _buildBody(faqsAsync),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
           child: AppButton(
             label: '新增问题',
             filled: true,

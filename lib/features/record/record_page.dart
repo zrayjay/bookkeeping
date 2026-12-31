@@ -85,7 +85,7 @@ class _RecordPageState extends ConsumerState<RecordPage> {
     final picked = await showDatePickerSheet(
       context,
       current: initial,
-      firstDate: DateTime(2020),
+      firstDate: pickerFirstDate,
       lastDate: today,
     );
     if (picked == null || !mounted) return;
@@ -497,7 +497,7 @@ class _RecordPageState extends ConsumerState<RecordPage> {
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,

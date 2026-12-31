@@ -10,16 +10,20 @@ import '../../app/theme/app_type.dart';
 import '../../app/theme/category_visuals.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_widgets.dart';
+import '../../app/widgets/floating_tab_bar_layout.dart';
 import '../../app/widgets/glass_segmented_tabs.dart';
 import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
 import '../../core/money/privacy_money.dart';
+import '../../core/time/local_time.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/ledger/entities/account.dart';
 import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../../domain/ledger/entities/transaction_query.dart';
+import '../../domain/ledger/services/period_bill_calculator.dart';
+import '../../domain/ledger/services/week_periods.dart';
 
 enum _ChartRange { week, month, year }
 
@@ -40,6 +44,9 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
   String? _categoryId;
   String? _accountId;
   int? _appliedLaunchToken;
+
+  /// 周范围选中的周；null 表示近 7 天。
+  WeekSpan? _week;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +96,8 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
     final selectedRankIndex = _resolvedRankIndex(ranking);
     final selectedRank = ranking.isEmpty ? null : ranking[selectedRankIndex];
 
+    final now = ref.watch(clockProvider).now();
+
     return ColoredBox(
       color: AppTheme.canvas,
       child: Column(
@@ -97,60 +106,72 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
           Padding(
             padding: EdgeInsets.fromLTRB(
               20,
-              MediaQuery.paddingOf(context).top + 12,
+              MediaQuery.paddingOf(context).top + 8,
               20,
-              8,
+              10,
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
                   children: [
                     Expanded(child: Text('分析', style: AppType.pageStyle())),
                     const PrivacyToggleButton(
                       key: Key('analysis-privacy-toggle'),
+                      compact: true,
+                      color: AppTheme.secondary,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                // 支出/收入 和 周/月/年 并成一行，省出一行高度给内容。
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: GlassSegmentedTabs(
+                        key: const Key('charts-type-tabs'),
+                        labels: const ['支出', '收入'],
+                        selectedIndex: _type == TransactionType.expense ? 0 : 1,
+                        height: 38,
+                        onSelect: (index) => setState(() {
+                          _type = index == 0
+                              ? TransactionType.expense
+                              : TransactionType.income;
+                          _categoryId = null;
+                          _selectedIndex = null;
+                          _selectedRankIndex = null;
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 3,
+                      child: GlassSegmentedTabs(
+                        key: const Key('charts-range-tabs'),
+                        labels: const ['周', '月', '年'],
+                        selectedIndex: _range.index,
+                        height: 38,
+                        onSelect: (index) => setState(() {
+                          _range = _ChartRange.values[index];
+                          _selectedIndex = null;
+                          _selectedRankIndex = null;
+                        }),
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  '看清这段时间钱花在哪',
-                  style: AppType.bodyStyle(color: AppTheme.secondary),
-                ),
-                const SizedBox(height: 16),
-                GlassSegmentedTabs(
-                  labels: const ['支出', '收入'],
-                  selectedIndex: _type == TransactionType.expense ? 0 : 1,
-                  height: 42,
-                  onSelect: (index) => setState(() {
-                    _type = index == 0
-                        ? TransactionType.expense
-                        : TransactionType.income;
-                    _categoryId = null;
-                    _selectedIndex = null;
-                    _selectedRankIndex = null;
-                  }),
-                ),
-                const SizedBox(height: 10),
-                GlassSegmentedTabs(
-                  labels: const ['周', '月', '年'],
-                  selectedIndex: _range.index,
-                  height: 42,
-                  onSelect: (index) => setState(() {
-                    _range = _ChartRange.values[index];
-                    _selectedIndex = null;
-                    _selectedRankIndex = null;
-                  }),
-                ),
                 const SizedBox(height: 10),
                 _ChartsFilterBar(
-                  range: _range,
-                  month: month,
-                  categories: categories.value ?? const <Category>[],
-                  accounts: accounts.value ?? const <Account>[],
+                  periodLabel: _periodLabel(month),
+                  // 周、月、年都能左右切换；到头（第一笔账之前、本周以后）置灰。
+                  canStepPeriod: _canStepPeriod(now),
+                  hasFilter: _categoryId != null || _accountId != null,
                   categoryId: _categoryId,
                   accountId: _accountId,
                   onPickPeriod: _pickPeriod,
+                  onStepPeriod: _stepPeriod,
                   onPickCategory: () =>
                       _pickCategory(categories.value ?? const <Category>[]),
                   onPickAccount: () =>
@@ -181,12 +202,15 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                         20,
                         8,
                         20,
-                        MediaQuery.paddingOf(context).bottom + 124,
+                        FloatingTabBarLayout.contentInset(
+                          MediaQuery.paddingOf(context).bottom,
+                        ),
                       ),
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
                         Container(
-                          padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+                          key: const Key('charts-summary-card'),
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
                           decoration: BoxDecoration(
                             color: AppTheme.surface,
                             borderRadius: BorderRadius.circular(22),
@@ -194,29 +218,45 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                _type == TransactionType.expense
-                                    ? '这段时间支出'
-                                    : '这段时间收入',
-                                style: AppType.captionStyle(
-                                  color: AppTheme.secondary,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                privacyFen(total, hidden: hideAmounts),
-                                style: AppType.displayStyle(),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${_averageLabel()} ${privacyFen(average, hidden: hideAmounts)}',
-                                style: const TextStyle(
-                                  color: AppTheme.secondary,
-                                ),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _type == TransactionType.expense
+                                              ? '这段时间支出'
+                                              : '这段时间收入',
+                                          style: AppType.captionStyle(
+                                            color: AppTheme.secondary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          privacyFen(
+                                            total,
+                                            hidden: hideAmounts,
+                                          ),
+                                          style: AppType.displayStyle(),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    '${_averageLabel()} ${privacyFen(average, hidden: hideAmounts)}',
+                                    style: AppType.captionStyle(
+                                      color: AppTheme.secondary,
+                                    ),
+                                  ),
+                                ],
                               ),
                               if (selected != null) ...[
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 10),
                                 _SelectedPointBanner(
+                                  key: const Key('charts-selected-banner'),
                                   point: selected,
                                   color: _type == TransactionType.expense
                                       ? AppTheme.expense
@@ -224,9 +264,10 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                                   hideAmounts: hideAmounts,
                                 ),
                               ],
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 8),
                               SizedBox(
-                                height: 220,
+                                key: const Key('charts-trend-chart'),
+                                height: 190,
                                 child: _TrendChart(
                                   points: series,
                                   selectedIndex: selectedIndex,
@@ -239,97 +280,17 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
                                       setState(() => _selectedIndex = index),
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                '点选图表或下方明细，可查看每一段的金额和笔数。',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppTheme.muted,
-                                  height: 1.4,
-                                ),
-                              ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 20),
-                        Text(
-                          _detailTitle(),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        ..._detailPoints(series).map((entry) {
-                          final selectedRow = entry.index == selectedIndex;
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Material(
-                              color: selectedRow
-                                  ? AppTheme.primarySoft
-                                  : AppTheme.surface,
-                              borderRadius: BorderRadius.circular(16),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(16),
-                                onTap: () => setState(
-                                  () => _selectedIndex = entry.index,
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    14,
-                                    12,
-                                    14,
-                                    12,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      SizedBox(
-                                        width: 64,
-                                        child: Text(
-                                          entry.point.detailLabel,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: Text(
-                                          '${entry.point.count} 笔',
-                                          style: const TextStyle(
-                                            color: AppTheme.muted,
-                                          ),
-                                        ),
-                                      ),
-                                      Text(
-                                        privacyFen(
-                                          entry.point.value,
-                                          hidden: hideAmounts,
-                                        ),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontFeatures: [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }),
+                        // 折线图下面不再列明细：每一天（月）的数字在图上点选即可看到，
+                        // 省下的高度留给图表和分类占比。
                         const SizedBox(height: 16),
-                        const Text(
-                          '分类占比',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.ink,
-                          ),
+                        const _SectionLabel(
+                          icon: Icons.pie_chart_outline_rounded,
+                          label: '分类占比',
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 8),
                         if (ranking.isEmpty)
                           const EmptyState(
                             icon: Icons.show_chart,
@@ -355,6 +316,7 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
     );
   }
 
+  /// 从首页的「支出 / 收入」进来：看的是首页当前这个月。
   void _applyLaunch(AnalysisLaunch launch) {
     if (_appliedLaunchToken == launch.token) return;
     _appliedLaunchToken = launch.token;
@@ -362,6 +324,8 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
     setState(() {
       _type = launch.type;
       _range = _ChartRange.month;
+      // 上次选过的周和这个月不一定有关系：周范围回到「近 7 天」。
+      _week = null;
       _categoryId = null;
       _accountId = null;
       _selectedIndex = null;
@@ -369,10 +333,164 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
     });
   }
 
+  /// 周范围看哪 7 天：选中的那一周，或者到今天为止的最近 7 天。
+  ({DateTime start, DateTime end, String label}) _weekWindow(DateTime now) {
+    final week = _week;
+    if (week != null) {
+      return (start: week.start, end: week.end, label: week.label);
+    }
+    final today = DateTime(now.year, now.month, now.day);
+    final start = DateTime(today.year, today.month, today.day - 6);
+    return (
+      start: start,
+      end: DateTime(today.year, today.month, today.day + 1),
+      label: '近7天',
+    );
+  }
+
+  String _periodLabel(DateTime month) {
+    switch (_range) {
+      case _ChartRange.week:
+        return _week?.label ?? '近7天';
+      case _ChartRange.month:
+        return '${month.year}年${month.month}月';
+      case _ChartRange.year:
+        return '${month.year}年';
+    }
+  }
+
+  /// 左右箭头把当前范围挪到上一段（-1）或下一段（+1）；到头时不动。
+  ///
+  /// 周、月、年用同一条规则：往前最多到第一笔账，往后最多到本周、本月、今年。
+  void _stepPeriod(int delta) {
+    final now = ref.read(clockProvider).now();
+    final transactions = ref.read(transactionsProvider).value ?? const [];
+    const calculator = PeriodBillCalculator();
+    setState(() {
+      switch (_range) {
+        case _ChartRange.week:
+          final week = _week;
+          if (week == null) {
+            // 近 7 天不按周算：往前一步回到上一周，再往前按周走。
+            final previous = neighbourWeek(
+              currentWeek(now),
+              -1,
+              earliest: calculator.earliestSelectableWeek(transactions, now),
+              today: now,
+            );
+            if (delta < 0 && previous != null) _week = previous;
+          } else {
+            _week =
+                neighbourWeek(
+                  week,
+                  delta,
+                  earliest: calculator.earliestSelectableWeek(
+                    transactions,
+                    now,
+                  ),
+                  today: now,
+                ) ??
+                week;
+          }
+        case _ChartRange.month:
+          final month = ref.read(selectedMonthProvider);
+          final target = calculator.neighbourMonth(
+            month,
+            delta,
+            transactions: transactions,
+            now: now,
+          );
+          if (target != null) {
+            ref.read(selectedMonthProvider.notifier).setMonth(target);
+          }
+        case _ChartRange.year:
+          final year = ref.read(selectedMonthProvider).year;
+          final target = calculator.neighbourYear(
+            year,
+            delta,
+            transactions: transactions,
+            now: now,
+          );
+          if (target != null) {
+            final month = ref.read(selectedMonthProvider);
+            ref
+                .read(selectedMonthProvider.notifier)
+                .setMonth(DateTime(target, month.month));
+          }
+      }
+      _selectedIndex = null;
+      _selectedRankIndex = null;
+    });
+  }
+
+  /// 左右箭头能不能用：到头（第一笔账之前、本周以后）时置灰。
+  ({bool previous, bool next}) _canStepPeriod(DateTime now) {
+    ({bool previous, bool next})? probe() {
+      final transactions = ref.read(transactionsProvider).value ?? const [];
+      const calculator = PeriodBillCalculator();
+      switch (_range) {
+        case _ChartRange.week:
+          final anchor = _week ?? currentWeek(now);
+          final earliest = calculator.earliestSelectableWeek(transactions, now);
+          return (
+            previous:
+                neighbourWeek(anchor, -1, earliest: earliest, today: now) !=
+                null,
+            next: _week == null
+                ? false
+                : neighbourWeek(anchor, 1, earliest: earliest, today: now) !=
+                      null,
+          );
+        case _ChartRange.month:
+          final month = ref.read(selectedMonthProvider);
+          return (
+            previous:
+                calculator.neighbourMonth(
+                  month,
+                  -1,
+                  transactions: transactions,
+                  now: now,
+                ) !=
+                null,
+            next:
+                calculator.neighbourMonth(
+                  month,
+                  1,
+                  transactions: transactions,
+                  now: now,
+                ) !=
+                null,
+          );
+        case _ChartRange.year:
+          final year = ref.read(selectedMonthProvider).year;
+          return (
+            previous:
+                calculator.neighbourYear(
+                  year,
+                  -1,
+                  transactions: transactions,
+                  now: now,
+                ) !=
+                null,
+            next:
+                calculator.neighbourYear(
+                  year,
+                  1,
+                  transactions: transactions,
+                  now: now,
+                ) !=
+                null,
+          );
+      }
+    }
+
+    return probe() ?? (previous: false, next: false);
+  }
+
   Future<void> _pickPeriod() async {
     switch (_range) {
       case _ChartRange.week:
-        return;
+        await _pickWeek();
       case _ChartRange.month:
         await _pickMonth();
       case _ChartRange.year:
@@ -380,10 +498,39 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
     }
   }
 
+  List<int> _pickerYears() {
+    final years = ref.watch(ledgerYearsProvider);
+    return pickerYears(years, ref.read(selectedMonthProvider).year);
+  }
+
+  /// 周范围可以选任意一周：弹层里先选年份，再从那一年的周网格里点一周。
+  Future<void> _pickWeek() async {
+    final now = ref.read(clockProvider).now();
+    final transactions = ref.read(transactionsProvider).value ?? const [];
+    final picked = await showWeekPickerSheet(
+      context,
+      selected: _week,
+      years: _pickerYears(),
+      earliest: const PeriodBillCalculator().earliestSelectableWeek(
+        transactions,
+        now,
+      ),
+      now: now,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _week = picked.week;
+      _selectedIndex = null;
+      _selectedRankIndex = null;
+    });
+  }
+
   Future<void> _pickMonth() async {
     final picked = await showMonthPickerSheet(
       context,
       ref.read(selectedMonthProvider),
+      years: _pickerYears(),
+      now: ref.read(clockProvider).now(),
     );
     if (picked == null || !mounted) return;
     ref.read(selectedMonthProvider.notifier).setMonth(picked);
@@ -395,13 +542,12 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
   }
 
   Future<void> _pickYear() async {
-    final now = DateTime.now();
     final current = ref.read(selectedMonthProvider);
     final picked = await showAppActionSheet<int>(
       context: context,
       title: '选择年份',
       items: [
-        for (var year = now.year; year >= 2020; year--)
+        for (final year in _pickerYears())
           AppActionSheetItem<int>(
             value: year,
             label: '$year',
@@ -509,58 +655,32 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
     }
   }
 
-  String _detailTitle() {
-    switch (_range) {
-      case _ChartRange.week:
-        return '每日明细';
-      case _ChartRange.month:
-        return '有记账的日期';
-      case _ChartRange.year:
-        return '每月明细';
-    }
-  }
-
-  List<({int index, _ChartPoint point})> _detailPoints(
-    List<_ChartPoint> series,
-  ) {
-    final rows = [
-      for (var i = 0; i < series.length; i++) (index: i, point: series[i]),
-    ];
-    if (_range == _ChartRange.month) {
-      return rows
-          .where((row) => row.point.value > 0 || row.point.count > 0)
-          .toList()
-          .reversed
-          .toList();
-    }
-    return rows.reversed.toList();
-  }
-
   List<LedgerTransaction> _scope(
     List<LedgerTransaction> items,
     DateTime month,
     _ChartRange range,
   ) {
-    final now = DateTime.now();
+    final now = ref.watch(clockProvider).now();
+    // 今天以后的账目不算（时钟往回拨之后可能留下），和首页、账单的口径一致。
+    // 周范围看的是已经选定的 7 天，窗口本身不会越过今天，不用再筛。
+    final happened = [
+      for (final tx in items)
+        if (!isAfterToday(tx.occurredAt, now)) tx,
+    ];
     final timed = switch (range) {
       _ChartRange.week => items.where((tx) {
-        final start = DateTime(
-          now.year,
-          now.month,
-          now.day,
-        ).subtract(const Duration(days: 6));
-        return !tx.occurredAt.isBefore(start);
+        final window = _weekWindow(now);
+        return !tx.occurredAt.isBefore(window.start) &&
+            tx.occurredAt.isBefore(window.end);
       }),
-      _ChartRange.month => items.where(
+      _ChartRange.month => happened.where(
         (tx) =>
             tx.occurredAt.year == month.year &&
             tx.occurredAt.month == month.month,
       ),
-      _ChartRange.year => items.where((tx) {
-        final lastMonth = month.year == now.year ? now.month : 12;
-        return tx.occurredAt.year == month.year &&
-            tx.occurredAt.month <= lastMonth;
-      }),
+      _ChartRange.year => happened.where(
+        (tx) => tx.occurredAt.year == month.year,
+      ),
     };
     return [
       for (final tx in timed)
@@ -578,13 +698,9 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
   ) {
     switch (range) {
       case _ChartRange.week:
-        final today = DateTime(
-          DateTime.now().year,
-          DateTime.now().month,
-          DateTime.now().day,
-        );
+        final start = _weekWindow(ref.watch(clockProvider).now()).start;
         return List.generate(7, (index) {
-          final day = today.subtract(Duration(days: 6 - index));
+          final day = DateTime(start.year, start.month, start.day + index);
           final dayItems = items.where(
             (tx) =>
                 tx.occurredAt.year == day.year &&
@@ -690,6 +806,7 @@ class _ChartsPageState extends ConsumerState<ChartsPage> {
 
 class _SelectedPointBanner extends StatelessWidget {
   const _SelectedPointBanner({
+    super.key,
     required this.point,
     required this.color,
     required this.hideAmounts,
@@ -1340,113 +1457,207 @@ class _YouthLinePainter extends CustomPainter {
       oldDelegate.hideAmounts != hideAmounts;
 }
 
+/// 一行搞定周期和筛选：左边是「上一段 / 当前周期 / 下一段」，右边是筛选。
 class _ChartsFilterBar extends StatelessWidget {
   const _ChartsFilterBar({
-    required this.range,
-    required this.month,
-    required this.categories,
-    required this.accounts,
+    required this.periodLabel,
+    required this.canStepPeriod,
+    required this.hasFilter,
     required this.categoryId,
     required this.accountId,
     required this.onPickPeriod,
+    required this.onStepPeriod,
     required this.onPickCategory,
     required this.onPickAccount,
     required this.onClear,
   });
 
-  final _ChartRange range;
-  final DateTime month;
-  final List<Category> categories;
-  final List<Account> accounts;
+  final String periodLabel;
+
+  /// 左右箭头是否可用。只有周范围固定到某一周时才能用；
+  /// 近 7 天不按周算，月、年范围靠点标签来选，这三种情况下箭头置灰。
+  final ({bool previous, bool next})? canStepPeriod;
+  final bool hasFilter;
   final String? categoryId;
   final String? accountId;
   final VoidCallback onPickPeriod;
+  final ValueChanged<int> onStepPeriod;
   final VoidCallback onPickCategory;
   final VoidCallback onPickAccount;
   final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
-    final hasFilter = categoryId != null || accountId != null;
-    return Wrap(
-      spacing: 0,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    return Row(
       children: [
-        _ChartsFilterChip(
-          key: const Key('charts-month-filter'),
-          label: _periodLabel(),
-          selected: true,
-          onTap: range == _ChartRange.week ? null : onPickPeriod,
+        _PeriodStepButton(
+          key: const Key('charts-period-prev'),
+          icon: Icons.chevron_left_rounded,
+          enabled: canStepPeriod?.previous ?? false,
+          onTap: () => onStepPeriod(-1),
         ),
-        _ChartsFilterChip(
-          label: _categoryLabel(),
-          selected: categoryId != null,
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _PeriodButton(
+              key: const Key('charts-period-switcher'),
+              label: periodLabel,
+              onTap: onPickPeriod,
+            ),
+          ),
+        ),
+        _PeriodStepButton(
+          key: const Key('charts-period-next'),
+          icon: Icons.chevron_right_rounded,
+          enabled: canStepPeriod?.next ?? false,
+          onTap: () => onStepPeriod(1),
+        ),
+        const SizedBox(width: 4),
+        _FilterIconButton(
+          key: const Key('charts-category-filter'),
+          tooltip: '分类',
+          icon: Icons.category_outlined,
+          active: categoryId != null,
           onTap: onPickCategory,
         ),
-        _ChartsFilterChip(
-          label: _accountLabel(),
-          selected: accountId != null,
+        const SizedBox(width: 6),
+        _FilterIconButton(
+          key: const Key('charts-account-filter'),
+          tooltip: '支付方式',
+          icon: Icons.account_balance_wallet_outlined,
+          active: accountId != null,
           onTap: onPickAccount,
         ),
-        if (hasFilter)
-          TextButton(onPressed: onClear, child: const Text('清除筛选')),
+        if (hasFilter) ...[
+          const SizedBox(width: 6),
+          _FilterIconButton(
+            key: const Key('charts-filter-clear'),
+            tooltip: '清除筛选',
+            icon: Icons.close_rounded,
+            active: true,
+            onTap: onClear,
+          ),
+        ],
       ],
     );
   }
-
-  String _periodLabel() {
-    switch (range) {
-      case _ChartRange.week:
-        return '近7天';
-      case _ChartRange.month:
-        return '${month.year}年${month.month}月';
-      case _ChartRange.year:
-        return '${month.year}年';
-    }
-  }
-
-  String _categoryLabel() {
-    final id = categoryId;
-    if (id == null) return '分类';
-    for (final category in categories) {
-      if (category.id == id) return category.name;
-    }
-    return '分类';
-  }
-
-  String _accountLabel() {
-    final id = accountId;
-    if (id == null) return '支付方式';
-    for (final account in accounts) {
-      if (account.id == id) return account.name;
-    }
-    return '支付方式';
-  }
 }
 
-class _ChartsFilterChip extends StatelessWidget {
-  const _ChartsFilterChip({
+class _PeriodStepButton extends StatelessWidget {
+  const _PeriodStepButton({
     super.key,
-    required this.label,
-    required this.selected,
+    required this.icon,
+    required this.enabled,
     required this.onTap,
   });
 
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ActionChip(
-        label: Text(label),
-        onPressed: onTap,
-        backgroundColor: selected ? AppTheme.primarySoft : AppTheme.surface,
-        side: BorderSide(color: selected ? AppTheme.primary : AppTheme.line),
+    // 禁用时明显变淡：三个范围都靠这两个箭头切换，要一眼看得出哪个能点。
+    return IconButton(
+      onPressed: enabled ? onTap : null,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      color: AppTheme.ink,
+      disabledColor: AppTheme.line,
+      icon: Icon(icon, size: 22),
+    );
+  }
+}
+
+/// 当前周期。点了从底部选；周范围可以选到今年的任意一周。
+class _PeriodButton extends StatelessWidget {
+  const _PeriodButton({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppType.titleStyle(weight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(width: 2),
+            const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 20,
+              color: AppTheme.secondary,
+            ),
+          ],
+        ),
       ),
+    );
+  }
+}
+
+/// 筛选收成图标按钮，用到时高亮，不再各占一个胶囊。
+class _FilterIconButton extends StatelessWidget {
+  const _FilterIconButton({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      style: IconButton.styleFrom(
+        backgroundColor: active ? AppTheme.primarySoft : AppTheme.surface,
+        foregroundColor: active ? AppTheme.primary : AppTheme.secondary,
+        side: BorderSide(color: active ? AppTheme.primary : AppTheme.line),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        minimumSize: const Size(38, 32),
+        fixedSize: const Size(38, 32),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: Icon(icon, size: 18),
+    );
+  }
+}
+
+/// 分区标题：一个小图标加一行字，比原来的大标题矮。
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: AppTheme.secondary),
+        const SizedBox(width: 6),
+        Text(label, style: AppType.titleStyle(weight: FontWeight.w700)),
+      ],
     );
   }
 }

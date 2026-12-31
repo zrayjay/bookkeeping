@@ -53,6 +53,7 @@ import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_summary.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../../domain/ledger/entities/period_bill.dart';
+import '../../domain/ledger/services/period_bill_calculator.dart';
 import '../../domain/ledger/import/import_file_picker.dart';
 import '../../domain/capture/ports/incoming_capture_source.dart';
 import '../../domain/ledger/entities/category_budget.dart';
@@ -818,14 +819,39 @@ final selectedMonthProvider = NotifierProvider<SelectedMonth, DateTime>(
 class SelectedMonth extends Notifier<DateTime> {
   @override
   DateTime build() {
-    final now = DateTime.now();
+    final now = ref.watch(clockProvider).now();
     return DateTime(now.year, now.month);
   }
 
+  /// 往前没有下限：首页可以翻到任何过去的月份（空月份有自己的空状态），
+  /// 分析页只在有账的年份之间跳，由它自己处理。只夹上限：不超过本月。
   void setMonth(DateTime month) {
-    state = clampSelectableMonth(month);
+    state = clampSelectableMonth(month, now: ref.read(clockProvider).now());
   }
 }
+
+/// 有账目的年份，加上今年，从新到旧排列。没有数据的年份不出现。
+///
+/// 年、月、周的选择器都从这里取可选的年份，所以不再有写死的年份下限。
+final ledgerYearsProvider = Provider<List<int>>((ref) {
+  final transactions = ref.watch(transactionsProvider).value ?? const [];
+  final now = ref.watch(clockProvider).now();
+  return const PeriodBillCalculator().ledgerYears(transactions, now);
+});
+
+/// 最早能选到的月份：第一笔账所在的月份；没有账时是本月。
+///
+/// 账目还没加载完时是 null：这时不收紧边界（否则首屏会把滑动方向误判成
+/// 「到头了」），加载完再按第一笔账收紧。
+final earliestMonthProvider = Provider<DateTime?>((ref) {
+  final loaded = ref.watch(transactionsProvider);
+  if (!loaded.hasValue) return null;
+  final now = ref.watch(clockProvider).now();
+  return const PeriodBillCalculator().earliestSelectableMonth(
+    loaded.requireValue,
+    now,
+  );
+});
 
 class AnalysisLaunch {
   const AnalysisLaunch({
@@ -853,7 +879,7 @@ class AnalysisLaunchNotifier extends Notifier<AnalysisLaunch?> {
   void open({required DateTime month, required TransactionType type}) {
     _token += 1;
     state = AnalysisLaunch(
-      month: clampSelectableMonth(month),
+      month: clampSelectableMonth(month, now: ref.read(clockProvider).now()),
       type: type,
       token: _token,
     );

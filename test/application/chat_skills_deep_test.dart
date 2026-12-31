@@ -248,10 +248,35 @@ void main() {
       expect(result.trend.last.label, '3月');
     });
 
-    test('rejects years outside 2020 through current year', () async {
+    test('rejects future years and accepts any past year', () async {
       await seedYear();
+      // 未来的年份仍然拒绝。
       await expectLater(analysis.yearTrend(year: 2027), throwsArgumentError);
-      await expectLater(analysis.yearTrend(year: 2019), throwsArgumentError);
+      // 过去的年份没有下限；没有账的年份是 12 个月的 0。
+      final empty = await analysis.yearTrend(year: 2019);
+      expect(empty.title, '2019年趋势');
+      expect(empty.trend, hasLength(12));
+      expect(empty.trend.every((month) => month.expense.fen == 0), isTrue);
+      expect(empty.trend.every((month) => month.income.fen == 0), isTrue);
+    });
+
+    test('analyses years before 2020 that have bills', () async {
+      await seedYear();
+      await _tx(repo, id: 'e-2019', type: TransactionType.expense, fen: 1234, at: DateTime(2019, 3, 2), categoryId: 'food');
+      final result = await analysis.yearTrend(year: 2019);
+      expect(result.title, '2019年趋势');
+      expect(result.trend, hasLength(12));
+      expect(result.trend[2].expense.fen, 1234);
+      // 其它月份是 0，也没有把别的年份算进来。
+      expect(result.trend[11].expense.fen, 0);
+    });
+
+    test('month share accepts months before 2020', () async {
+      await seedYear();
+      await _tx(repo, id: 'e-2018', type: TransactionType.expense, fen: 800, at: DateTime(2018, 7, 15), categoryId: 'food');
+      final result = await analysis.categoryShare(period: 'month', month: DateTime(2018, 7));
+      expect(result.total.fen, 800);
+      expect(result.shares.single.categoryName, '餐饮');
     });
   });
 

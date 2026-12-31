@@ -1,5 +1,7 @@
 import 'package:bookkeeping/app/di/providers.dart';
 import 'package:bookkeeping/app/theme/app_theme.dart';
+import 'package:bookkeeping/app/theme/app_type.dart';
+import 'package:bookkeeping/app/widgets/app_overlays.dart';
 import 'package:bookkeeping/application/ledger/ledger_commands.dart';
 import 'package:bookkeeping/application/ledger/recurring_commands.dart';
 import 'package:bookkeeping/core/time/clock.dart';
@@ -244,6 +246,59 @@ void main() {
     final backupButton = tester.getRect(find.widgetWithText(FilledButton, '立即备份到本机'));
     final pageWidth = tester.view.physicalSize.width / tester.view.devicePixelRatio;
     expect(backupButton.width, greaterThan(pageWidth * 0.8));
+  });
+
+  testWidgets('recurring editor picks options from sheets instead of dropdowns', (tester) async {
+    await pumpPage(tester, const RecurringPage());
+    await tester.tap(find.byTooltip('新增周期账'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DropdownButton<String>), findsNothing);
+    expect(find.byType(DropdownButton<RecurringFrequency>), findsNothing);
+
+    // 选项行的字号跟随正文，不比输入框和标题更抢眼。
+    // 「微信」此时只在支付方式那一行里。
+    expect(find.text('微信'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('微信')).style?.fontSize, AppType.body);
+
+    // 支付方式：点一行弹出选项列表，选中后回填。
+    await tester.tap(find.text('支付方式'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择支付方式'), findsOneWidget);
+    await tester.tap(find.text('支付宝'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择支付方式'), findsNothing);
+    expect(find.text('支付宝'), findsOneWidget);
+
+    // 重复：同样用选项列表。
+    await tester.tap(find.text('重复'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择重复方式'), findsOneWidget);
+    // 编辑页本身也是 AppSheetScaffold，这里只取最上层（选项列表）那一个。
+    final optionSheet = find.byType(AppSheetScaffold).last;
+    for (final label in ['每天', '每周', '每月', '每年']) {
+      expect(
+        find.descendant(of: optionSheet, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+    // 当前值在弹层里有勾选标记。
+    expect(
+      find.descendant(of: optionSheet, matching: find.byIcon(Icons.check_rounded)),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('每周'));
+    await tester.pumpAndSettle();
+    expect(find.text('每周'), findsOneWidget);
+    expect(find.text('选择重复方式'), findsNothing);
+
+    // 转账会多出「转入方式」。
+    await tester.tap(find.text('转账'));
+    await tester.pumpAndSettle();
+    expect(find.text('转出方式'), findsOneWidget);
+    expect(find.text('转入方式'), findsOneWidget);
+    expect(find.byType(DropdownButton<String>), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('auto backup page can enable reminders and list a forced backup', (tester) async {

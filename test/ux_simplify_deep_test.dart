@@ -6,6 +6,7 @@ import 'package:bookkeeping/application/ledger/account_commands.dart';
 import 'package:bookkeeping/application/ledger/category_commands.dart';
 import 'package:bookkeeping/application/ledger/ledger_commands.dart';
 import 'package:bookkeeping/core/result/result.dart';
+import 'package:bookkeeping/core/widgets/loading/button_loading.dart';
 import 'package:bookkeeping/core/time/clock.dart';
 import 'package:bookkeeping/domain/capture/entities/model_settings.dart';
 import 'package:bookkeeping/domain/capture/ports/model_catalog.dart';
@@ -761,6 +762,61 @@ void main() {
       expect(find.text('类16'), findsOneWidget);
       expect(find.text('下一步'), findsOneWidget);
     });
+  });
+
+  testWidgets('底部弹层在键盘弹出时不溢出，底部按钮留在键盘上方', (tester) async {
+    await setPhone(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240 * 3);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () {
+              showAppBottomSheet<void>(
+                context: context,
+                builder: (_) => AppSheetScaffold(
+                  title: '新增支付方式',
+                  scrollable: true,
+                  footer: const AppButton(label: '添加', filled: true, expand: true, onPressed: _noop),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const TextField(autofocus: true),
+                      for (var i = 1; i <= 40; i++) SizedBox(height: 48, child: Text('选项$i')),
+                    ],
+                  ),
+                ),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final button = tester.getRect(find.widgetWithText(AppButton, '添加'));
+    final viewport = tester.getRect(find.byType(SingleChildScrollView));
+    // 屏高 800、键盘 240（均为逻辑像素），弹层底边应贴在键盘上沿。
+    const keyboardTop = 800.0 - 240;
+    expect(tester.getRect(find.byType(AppSheetScaffold)).bottom, moreOrLessEquals(keyboardTop, epsilon: 1));
+    expect(button.bottom, lessThanOrEqualTo(keyboardTop));
+    expect(viewport.bottom, lessThanOrEqualTo(button.top));
+    expect(find.text('添加').hitTestable(), findsOneWidget);
+
+    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -4000));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(find.widgetWithText(AppButton, '添加')), equals(button));
+    final last = tester.getRect(find.text('选项40'));
+    expect(last.bottom, lessThanOrEqualTo(button.top));
+    expect(last.top, greaterThanOrEqualTo(viewport.top));
+    expect(find.text('选项40').hitTestable(), findsOneWidget);
   });
 
   group('自定义日期', () {

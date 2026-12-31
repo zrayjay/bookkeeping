@@ -487,7 +487,7 @@ class _ModelSettingsPageState extends ConsumerState<ModelSettingsPage> {
                     SafeArea(
                       top: false,
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+                        padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [

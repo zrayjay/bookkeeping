@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../core/widgets/loading/inline_loading.dart';
@@ -17,6 +19,16 @@ class AppOverlay {
   );
 }
 
+/// 底部弹层最多能占多高：没有键盘时最多占屏高 86%；键盘弹出后，以键盘
+/// 上方的空间为上限。
+double _sheetMaxHeight(BuildContext context) {
+  final height = MediaQuery.sizeOf(context).height;
+  return math.max(
+    0.0,
+    math.min(height * 0.86, height - MediaQuery.viewInsetsOf(context).bottom),
+  );
+}
+
 Future<T?> showAppBottomSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -32,10 +44,14 @@ Future<T?> showAppBottomSheet<T>({
     builder: (context) {
       final colors = AppOverlayColors.of(context);
       return Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
         child: Material(
           color: colors.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(AppOverlay.sheetRadius)),
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(AppOverlay.sheetRadius),
+          ),
           clipBehavior: Clip.antiAlias,
           child: builder(context),
         ),
@@ -54,12 +70,17 @@ Future<T?> showAppDialog<T>({
     barrierDismissible: barrierDismissible,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: AppOverlay.barrier,
-    transitionDuration: AppOverlay.animation.duration ?? const Duration(milliseconds: 260),
+    transitionDuration:
+        AppOverlay.animation.duration ?? const Duration(milliseconds: 260),
     pageBuilder: (context, animation, secondaryAnimation) {
       return builder(context);
     },
     transitionBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
       return FadeTransition(
         opacity: curved,
         child: ScaleTransition(
@@ -103,11 +124,8 @@ Future<T?> showAppActionSheet<T>({
 }) {
   return showAppBottomSheet<T>(
     context: context,
-    builder: (context) => AppActionSheet<T>(
-      title: title,
-      items: items,
-      cancelLabel: cancelLabel,
-    ),
+    builder: (context) =>
+        AppActionSheet<T>(title: title, items: items, cancelLabel: cancelLabel),
   );
 }
 
@@ -120,6 +138,7 @@ class AppSheetScaffold extends StatelessWidget {
     this.trailing,
     this.footer,
     this.scrollable = false,
+    this.fillBody = false,
   });
 
   final Widget child;
@@ -129,20 +148,38 @@ class AppSheetScaffold extends StatelessWidget {
   final Widget? footer;
   final bool scrollable;
 
+  /// 让 [child] 拿到「弹层里剩下的高度」这个上限，自己决定用多少。
+  ///
+  /// 默认不传时 [child] 的高度没有上限，放多少显示多少，超出了就溢出。
+  /// 自己排布内部滚动区域、又不适合整体套一层滚动的弹层（周选择器的周
+  /// 网格）打开它：横屏、分屏这类很矮的窗口里，[child] 里的弹性子项才有
+  /// 空间可让。和 [scrollable] 不能同时用。
+  final bool fillBody;
+
   @override
   Widget build(BuildContext context) {
     final colors = AppOverlayColors.of(context);
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.86;
+    final maxHeight = _sheetMaxHeight(context);
     final body = scrollable
         ? ConstrainedBox(
             constraints: BoxConstraints(maxHeight: maxHeight * 0.62),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(AppOverlay.pageInset, 8, AppOverlay.pageInset, 8),
+              padding: const EdgeInsets.fromLTRB(
+                AppOverlay.pageInset,
+                8,
+                AppOverlay.pageInset,
+                8,
+              ),
               child: child,
             ),
           )
         : Padding(
-            padding: const EdgeInsets.fromLTRB(AppOverlay.pageInset, 8, AppOverlay.pageInset, 8),
+            padding: const EdgeInsets.fromLTRB(
+              AppOverlay.pageInset,
+              8,
+              AppOverlay.pageInset,
+              8,
+            ),
             child: child,
           );
 
@@ -169,7 +206,10 @@ class AppSheetScaffold extends StatelessWidget {
                   height: 44,
                   child: Row(
                     children: [
-                      SizedBox(width: 72, child: leading ?? const SizedBox.shrink()),
+                      SizedBox(
+                        width: 72,
+                        child: leading ?? const SizedBox.shrink(),
+                      ),
                       Expanded(
                         child: Text(
                           title ?? '',
@@ -183,7 +223,10 @@ class AppSheetScaffold extends StatelessWidget {
                       ),
                       SizedBox(
                         width: 72,
-                        child: Align(alignment: Alignment.centerRight, child: trailing ?? const SizedBox.shrink()),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: trailing ?? const SizedBox.shrink(),
+                        ),
                       ),
                     ],
                   ),
@@ -191,10 +234,17 @@ class AppSheetScaffold extends StatelessWidget {
               )
             else
               const SizedBox(height: 12),
-            body,
+            // fillBody：让 child 拿到「弹层里剩下的高度」这个上限（loose：
+            // 可以比它矮，但不能超过）。它要直接挂在这一列的弹性位置上。
+            if (fillBody) Flexible(fit: FlexFit.loose, child: body) else body,
             if (footer != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(AppOverlay.pageInset, 8, AppOverlay.pageInset, 16),
+                padding: const EdgeInsets.fromLTRB(
+                  AppOverlay.pageInset,
+                  8,
+                  AppOverlay.pageInset,
+                  16,
+                ),
                 child: SizedBox(width: double.infinity, child: footer),
               )
             else
@@ -275,14 +325,22 @@ class _AppConfirmDialogState extends State<AppConfirmDialog> {
                   Text(
                     widget.title,
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: colors.ink),
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                      color: colors.ink,
+                    ),
                   ),
                   if (widget.message != null) ...[
                     const SizedBox(height: 8),
                     Text(
                       widget.message!,
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 14, height: 1.45, color: colors.secondary),
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.45,
+                        color: colors.secondary,
+                      ),
                     ),
                   ],
                   if (_error != null) ...[
@@ -299,7 +357,9 @@ class _AppConfirmDialogState extends State<AppConfirmDialog> {
                       Expanded(
                         child: AppOverlayButton(
                           label: widget.cancelLabel,
-                          onPressed: _loading ? null : () => Navigator.pop(context, false),
+                          onPressed: _loading
+                              ? null
+                              : () => Navigator.pop(context, false),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -405,10 +465,15 @@ class _ActionSheetTile<T> extends StatelessWidget {
             Expanded(
               child: Text(
                 item.label,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: color),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                  color: color,
+                ),
               ),
             ),
-            if (item.selected) Icon(Icons.check_rounded, size: 20, color: colors.primary),
+            if (item.selected)
+              Icon(Icons.check_rounded, size: 20, color: colors.primary),
           ],
         ),
       ),
@@ -441,12 +506,13 @@ class AppOverlayButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppOverlayColors.of(context);
-    final background = backgroundColor ??
+    final background =
+        backgroundColor ??
         (!filled
             ? colors.chip
             : destructive
-                ? colors.danger
-                : colors.primary);
+            ? colors.danger
+            : colors.primary);
     final foreground = foregroundColor ?? (filled ? Colors.white : colors.ink);
     final height = compact ? 44.0 : AppOverlay.buttonHeight;
     return SizedBox(
@@ -504,7 +570,10 @@ class AppSheetTextButton extends StatelessWidget {
       onPressed: onPressed,
       style: TextButton.styleFrom(
         foregroundColor: emphasized ? colors.primary : colors.secondary,
-        textStyle: TextStyle(fontSize: 16, fontWeight: emphasized ? FontWeight.w600 : FontWeight.w500),
+        textStyle: TextStyle(
+          fontSize: 16,
+          fontWeight: emphasized ? FontWeight.w600 : FontWeight.w500,
+        ),
       ),
       child: Text(label),
     );

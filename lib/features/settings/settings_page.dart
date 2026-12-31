@@ -6,6 +6,7 @@ import '../../app/ledger_csv_share.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/app_type.dart';
 import '../../app/widgets/app_toast.dart';
+import '../../app/widgets/floating_tab_bar_layout.dart';
 import '../chat/chat_faqs_page.dart';
 import '../chat/chat_skills_page.dart';
 import '../ledger/import_history_page.dart';
@@ -57,7 +58,9 @@ class SettingsPage extends ConsumerWidget {
           20,
           MediaQuery.paddingOf(context).top + 12,
           20,
-          MediaQuery.paddingOf(context).bottom + 108,
+          FloatingTabBarLayout.contentInset(
+            MediaQuery.paddingOf(context).bottom,
+          ),
         ),
         children: [
           Text('我的', style: AppType.pageStyle()),

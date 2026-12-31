@@ -50,4 +50,33 @@ void main() {
     expect(summary.todayIncome.fen, 8000);
     expect(summary.todayBalance.fen, 6500);
   });
+
+  test('本月合计和分类占比不算今天以后的账', () {
+    // 时钟停在 12 月 22 日下午 3 点。今天晚些时候的账算已发生；明天及以后
+    // 的还没有发生（时钟往回拨之后可能留下），不计入合计和分类占比。
+    final summary = calculator.summarize(
+      transactions: [
+        tx(id: 'done', type: TransactionType.expense, fen: 1000, at: DateTime(2026, 12, 20)),
+        tx(id: 'today', type: TransactionType.expense, fen: 2000, at: DateTime(2026, 12, 22, 18)),
+        tx(id: 'tomorrow', type: TransactionType.expense, fen: 4000, at: DateTime(2026, 12, 23)),
+        tx(id: 'income-tomorrow', type: TransactionType.income, fen: 8000, at: DateTime(2026, 12, 30)),
+      ],
+      categories: const [
+        Category(
+          id: 'food',
+          name: '餐饮',
+          type: TransactionType.expense,
+          sortOrder: 0,
+        ),
+      ],
+      now: now,
+      selectedMonth: DateTime(2026, 12),
+    );
+    expect(summary.monthExpense.fen, 3000);
+    expect(summary.monthIncome.fen, 0);
+    expect(summary.monthCategorySpend.single.categoryId, 'food');
+    expect(summary.monthCategorySpend.single.amount.fen, 3000);
+    // 今天之内的账照常算。
+    expect(summary.todayExpense.fen, 2000);
+  });
 }

@@ -68,7 +68,11 @@ void main() {
     await tester.tap(find.text('分析'));
     await tester.pumpAndSettle();
     expect(textSize(tester, '分析'), 18);
-    expect(textSize(tester, '每月明细'), 16);
+    expect(
+      tester.widgetList<Text>(find.byType(Text)).any((text) => text.style?.fontSize == 22),
+      isTrue,
+    );
+    expect(find.text('每月明细'), findsNothing);
     expect(
       tester.widgetList<Text>(find.byType(Text)).any((text) => text.style?.fontSize == 22),
       isTrue,

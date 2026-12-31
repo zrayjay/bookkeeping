@@ -53,8 +53,9 @@ class TransactionQueryMatcher {
   ({DateTime? from, DateTime? to}) _bounds(TransactionQuery query, DateTime now) {
     switch (query.timeScope) {
       case TransactionTimeScope.all:
+        // 日期没有下限，补录的旧账也算；只排除今天以后的。
         return (
-          from: DateTime(transactionQueryEarliest, 1, 1),
+          from: null,
           to: DateTime(now.year, now.month, now.day).add(const Duration(days: 1)),
         );
       case TransactionTimeScope.month:
@@ -65,7 +66,7 @@ class TransactionQueryMatcher {
         );
       case TransactionTimeScope.custom:
         final from = query.from == null
-            ? DateTime(transactionQueryEarliest, 1, 1)
+            ? null
             : DateTime(query.from!.year, query.from!.month, query.from!.day);
         final end = query.to ?? DateTime(now.year, now.month, now.day);
         return (

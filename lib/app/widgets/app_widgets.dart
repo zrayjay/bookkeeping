@@ -8,6 +8,7 @@ import '../di/providers.dart';
 import '../../core/widgets/empty/app_empty.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
+import '../../domain/ledger/services/week_periods.dart';
 import '../theme/app_overlay_colors.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_type.dart';
@@ -222,29 +223,59 @@ int signedExpenseFen(LedgerTransaction tx) {
   return 0;
 }
 
-const _monthPickerMinYear = 2020;
-
-DateTime clampSelectableMonth(DateTime value, {DateTime? now}) {
+/// 把 [value] 夹到可选的月份范围内：从 [earliest]（第一笔账所在的月份，
+/// 不传时不设下限）到 [now] 所在的月份。
+///
+/// 月份没有写死的下限，可选范围跟着账目走。
+DateTime clampSelectableMonth(
+  DateTime value, {
+  DateTime? earliest,
+  DateTime? now,
+}) {
   final today = now ?? DateTime.now();
   final current = DateTime(today.year, today.month);
-  final earliest = DateTime(_monthPickerMinYear, 1);
   final month = DateTime(value.year, value.month);
-  if (month.isBefore(earliest)) return earliest;
+  if (earliest != null) {
+    final floor = DateTime(earliest.year, earliest.month);
+    if (month.isBefore(floor)) return floor.isAfter(current) ? current : floor;
+  }
   if (month.isAfter(current)) return current;
   return month;
 }
 
-Future<DateTime?> showMonthPickerSheet(BuildContext context, DateTime current) {
+/// 选择器里可选的年份：[ledgerYears]（有账目的年份，加上今年）加上
+/// [selectedYear]，从新到旧排列。没有数据的年份不出现。
+///
+/// 当前选中的年份总会包含在内，保证已选的月份不会被夹走。
+List<int> pickerYears(Iterable<int> ledgerYears, int selectedYear) {
+  final years = {...ledgerYears, selectedYear}.toList()
+    ..sort((a, b) => b.compareTo(a));
+  return years;
+}
+
+Future<DateTime?> showMonthPickerSheet(
+  BuildContext context,
+  DateTime current, {
+  List<int>? years,
+  DateTime? now,
+}) {
   return showAppBottomSheet<DateTime>(
     context: context,
-    builder: (context) => _MonthPickerSheet(current: current),
+    builder: (context) =>
+        _MonthPickerSheet(current: current, years: years, now: now),
   );
 }
 
 class _MonthPickerSheet extends StatefulWidget {
-  const _MonthPickerSheet({required this.current});
+  const _MonthPickerSheet({required this.current, this.years, this.now});
 
   final DateTime current;
+
+  /// 可选的年份，从新到旧。不传时只有今年。
+  final List<int>? years;
+
+  /// 用来判断「现在是几月」；不传时用系统时间。
+  final DateTime? now;
 
   @override
   State<_MonthPickerSheet> createState() => _MonthPickerSheetState();
@@ -252,26 +283,29 @@ class _MonthPickerSheet extends StatefulWidget {
 
 class _MonthPickerSheetState extends State<_MonthPickerSheet> {
   late final DateTime _now;
+  late final List<int> _years;
   late int _year;
   late int _month;
   late final FixedExtentScrollController _yearController;
   late final FixedExtentScrollController _monthController;
 
-  int get _maxYear => _now.year;
-  int get _yearCount => _maxYear - _monthPickerMinYear + 1;
   int get _maxMonth => _year == _now.year ? _now.month : 12;
 
   @override
   void initState() {
     super.initState();
-    _now = DateTime.now();
+    _now = widget.now ?? DateTime.now();
     final initial = clampSelectableMonth(widget.current, now: _now);
     _year = initial.year;
     _month = initial.month;
-    _yearController = FixedExtentScrollController(
-      initialItem: _year - _monthPickerMinYear,
-    );
+    // 年份列表不一定是连续的（只列有账目的年份）。打开时选中的年份必须在
+    // 滚轮里：否则滚轮停在别的年份上，点「确定」得到的却还是原来的年份。
+    // 传了空列表时只列今年，滚轮至少有一项。
+    _years = pickerYears(widget.years ?? const [], _year);
     _monthController = FixedExtentScrollController(initialItem: _month - 1);
+    _yearController = FixedExtentScrollController(
+      initialItem: _years.indexOf(_year),
+    );
   }
 
   @override
@@ -282,7 +316,7 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
   }
 
   void _selectYear(int index) {
-    final nextYear = _monthPickerMinYear + index;
+    final nextYear = _years[index];
     final maxMonth = nextYear == _now.year ? _now.month : 12;
     var nextMonth = _month;
     if (nextMonth > maxMonth) {
@@ -336,9 +370,9 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
                     controller: _yearController,
                     onSelectedItemChanged: _selectYear,
                     childDelegate: ListWheelChildBuilderDelegate(
-                      childCount: _yearCount,
+                      childCount: _years.length,
                       builder: (context, index) {
-                        final year = _monthPickerMinYear + index;
+                        final year = _years[index];
                         return Center(
                           child: Text(
                             '$year',
@@ -397,6 +431,312 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
   }
 }
 
+/// 周选择器的结果：某一周，或者近 7 天。
+class WeekPickerSelection {
+  const WeekPickerSelection.week(WeekSpan this.week) : recent = false;
+  const WeekPickerSelection.recent() : recent = true, week = null;
+
+  final WeekSpan? week;
+  final bool recent;
+}
+
+/// 周选择弹层：顶部选年份（‹ 年份 ›），下面是那一年的周网格。
+///
+/// [years] 是可选的年份，从新到旧；[earliest] 是最早能选的周（第一笔账
+/// 所在的那一周），[now] 用来判断「现在是哪一周」。
+Future<WeekPickerSelection?> showWeekPickerSheet(
+  BuildContext context, {
+  WeekSpan? selected,
+  required List<int> years,
+  required WeekSpan earliest,
+  required DateTime now,
+}) {
+  return showAppBottomSheet<WeekPickerSelection>(
+    context: context,
+    builder: (context) => _WeekPickerSheet(
+      selected: selected,
+      years: years,
+      earliest: earliest,
+      now: now,
+    ),
+  );
+}
+
+class _WeekPickerSheet extends StatefulWidget {
+  const _WeekPickerSheet({
+    this.selected,
+    required this.years,
+    required this.earliest,
+    required this.now,
+  });
+
+  final WeekSpan? selected;
+  final List<int> years;
+  final WeekSpan earliest;
+  final DateTime now;
+
+  @override
+  State<_WeekPickerSheet> createState() => _WeekPickerSheetState();
+}
+
+class _WeekPickerSheetState extends State<_WeekPickerSheet> {
+  late final List<int> _years;
+  late int _yearIndex;
+  late final ScrollController _gridController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    // 只列有可选周的年份：没有账的年份、还没开始的年份都不出现。
+    _years = [
+      for (final year in widget.years)
+        if (selectableWeeksIn(
+              year,
+              earliest: widget.earliest,
+              today: widget.now,
+            ) >
+            0)
+          year,
+    ];
+    // 选中的周所在的年份一定在列表里，保证打开时能停在它上面。
+    final pickedYear = widget.selected?.year;
+    if (_years.isEmpty) _years = [currentWeek(widget.now).year];
+    if (pickedYear != null && !_years.contains(pickedYear)) {
+      _years.add(pickedYear);
+    }
+    _years.sort((a, b) => b.compareTo(a));
+    _yearIndex = _years
+        .indexOf(pickedYear ?? _years.first)
+        .clamp(0, _years.length - 1);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 打开时停在最近的（或选中的）那一周：常用的周在网格底部。
+    if (_gridController.hasClients) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_gridController.hasClients) return;
+      _gridController.jumpTo(_gridController.position.maxScrollExtent);
+    });
+  }
+
+  @override
+  void dispose() {
+    _gridController.dispose();
+    super.dispose();
+  }
+
+  /// 年份在列表里相邻两个之间移动，中间没有账的年份直接跳过。
+  void _stepYear(int delta) {
+    final next = _yearIndex + delta;
+    if (next < 0 || next >= _years.length) return;
+    setState(() => _yearIndex = next);
+    // 换了年份之后同样停在最近的周。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_gridController.hasClients) return;
+      _gridController.jumpTo(_gridController.position.maxScrollExtent);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppOverlayColors.of(context);
+    final year = _years[_yearIndex];
+    final weeks = selectableWeeks(
+      year,
+      earliest: widget.earliest,
+      today: widget.now,
+    );
+    final hasPrevious = _yearIndex < _years.length - 1;
+    final hasNext = _yearIndex > 0;
+    final picked = widget.selected;
+
+    return AppSheetScaffold(
+      title: '选择周',
+      // 周网格自己滚动，不整体套滚动层：让它拿到「弹层里剩下的高度」，
+      // 很矮的窗口（横屏、分屏）里网格收缩、在剩下的空间里滚。
+      fillBody: true,
+      leading: AppSheetTextButton(
+        label: '取消',
+        onPressed: () => Navigator.pop(context),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 年份一行：左右切换只停在有账的年份上。
+          Row(
+            children: [
+              IconButton(
+                key: const ValueKey<String>('week-year-prev'),
+                tooltip: '上一年',
+                onPressed: hasPrevious ? () => _stepYear(1) : null,
+                icon: const Icon(Icons.chevron_left_rounded, size: 22),
+              ),
+              Expanded(
+                child: Text(
+                  '$year年',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const ValueKey<String>('week-year-next'),
+                onPressed: hasNext ? () => _stepYear(-1) : null,
+                tooltip: '下一年',
+                icon: const Icon(Icons.chevron_right_rounded, size: 22),
+              ),
+            ],
+          ),
+          // 近 7 天的入口：不按周算，固定看最近的七天。
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const ValueKey<String>('week-recent'),
+                onPressed: () =>
+                    Navigator.pop(context, const WeekPickerSelection.recent()),
+                style: TextButton.styleFrom(
+                  foregroundColor: picked == null
+                      ? colors.primary
+                      : colors.secondary,
+                  backgroundColor: picked == null
+                      ? colors.primarySoft
+                      : colors.chip,
+                ),
+                child: const Text('近7天'),
+              ),
+            ),
+          ),
+          // 行数按实际有几周算，最多显示 4 行：常用的周（最近的）一屏看得完，
+          // 更早的往上滚；周很少时弹层跟着变矮，不留空白。
+          //
+          // 网格是弹性子项：横屏、分屏这类很矮的窗口里放不下 4 行时，它让出
+          // 高度、在剩下的空间里滚，弹层不会溢出屏幕。
+          Flexible(
+            child: Builder(
+              builder: (context) {
+                const columns = 3;
+                const rowsShown = 4;
+                final rows = (weeks.length / columns).ceil().clamp(
+                  1,
+                  rowsShown,
+                );
+                return ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight:
+                        _weekCellHeight * rows +
+                        _weekGridSpacing * (rows - 1) +
+                        4,
+                  ),
+                  child: GridView.builder(
+                    key: const ValueKey<String>('week-grid'),
+                    controller: _gridController,
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisSpacing: _weekGridSpacing,
+                          crossAxisSpacing: _weekGridSpacing,
+                          mainAxisExtent: _weekCellHeight,
+                        ),
+                    itemCount: weeks.length,
+                    itemBuilder: (context, index) {
+                      final week = weeks[index];
+                      String day(DateTime day) => '${day.month}/${day.day}';
+                      final sunday = DateTime(
+                        week.start.year,
+                        week.start.month,
+                        week.start.day + 6,
+                      );
+                      final selected = week == picked;
+                      return _WeekCell(
+                        key: ValueKey<String>('week-${week.year}-${week.week}'),
+                        week: week,
+                        range: '${day(week.start)}–${day(sunday)}',
+                        selected: selected,
+                        onTap: () => Navigator.pop(
+                          context,
+                          WeekPickerSelection.week(week),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 周网格一格的高度，以及格子之间的间距。
+const _weekCellHeight = 62.0;
+const _weekGridSpacing = 6.0;
+
+/// 周网格里的一格：周数在上，日期范围在下。
+class _WeekCell extends StatelessWidget {
+  const _WeekCell({
+    super.key,
+    required this.week,
+    required this.range,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final WeekSpan week;
+  final String range;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppOverlayColors.of(context);
+    return Material(
+      color: selected ? colors.primarySoft : colors.chip,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                '第${week.week}周',
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? colors.primary : colors.ink,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                range,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: colors.muted,
+                  fontFeatures: AppType.tabular,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 DateTime clampSelectableDate(
   DateTime value, {
   required DateTime firstDate,
@@ -409,6 +749,15 @@ DateTime clampSelectableDate(
   if (date.isAfter(last)) return last;
   return date;
 }
+
+/// 日期滚轮的起始年份。
+///
+/// 日期本身没有下限，能记以前任何一天的账；滚轮只是需要一个头，所以取一个
+/// 足够早、又不会让滚轮长得离谱的年份。
+const kPickerFirstYear = 1900;
+
+/// 记账、周期账等日期选择器用的起始日期：[kPickerFirstYear] 的 1 月 1 日。
+final pickerFirstDate = DateTime(kPickerFirstYear);
 
 Future<DateTime?> showDatePickerSheet(
   BuildContext context, {

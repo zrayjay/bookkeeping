@@ -102,7 +102,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
       body: _buildBody(accountsAsync),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
           child: AppButton(
             label: '新增支付方式',
             filled: true,

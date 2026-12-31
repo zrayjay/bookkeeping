@@ -1,4 +1,5 @@
 import '../../../core/money/money.dart';
+import '../../../core/time/local_time.dart';
 import '../entities/category.dart';
 import '../entities/ledger_enums.dart';
 import '../entities/ledger_summary.dart';
@@ -7,6 +8,10 @@ import '../entities/ledger_transaction.dart';
 class LedgerCalculator {
   const LedgerCalculator();
 
+  /// 本月的合计和分类占比。
+  ///
+  /// 今天以后的账目不算：时钟往回拨之后账本里可能留下这样的账，它们还没有
+  /// 发生。今天之内的账照常算。
   LedgerSummary summarize({
     required List<LedgerTransaction> transactions,
     required List<Category> categories,
@@ -18,13 +23,17 @@ class LedgerCalculator {
     final tomorrow = todayStart.add(const Duration(days: 1));
     final monthStart = DateTime(selected.year, selected.month);
     final nextMonth = DateTime(selected.year, selected.month + 1);
+    final counted = [
+      for (final tx in transactions)
+        if (!isAfterToday(tx.occurredAt, now)) tx,
+    ];
 
-    final today = _sumRange(transactions, todayStart, tomorrow);
-    final month = _sumRange(transactions, monthStart, nextMonth);
+    final today = _sumRange(counted, todayStart, tomorrow);
+    final month = _sumRange(counted, monthStart, nextMonth);
     final categoryMap = {for (final category in categories) category.id: category.name};
     final spendByCategory = <String, int>{};
 
-    for (final tx in transactions) {
+    for (final tx in counted) {
       if (tx.occurredAt.isBefore(monthStart) || !tx.occurredAt.isBefore(nextMonth)) {
         continue;
       }

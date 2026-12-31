@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:crypto/crypto.dart';
@@ -26,6 +25,7 @@ import 'camera_pick_error.dart';
 import 'di/providers.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_toast.dart';
+import 'widgets/floating_tab_bar_layout.dart';
 import 'widgets/liquid_glass_lens.dart';
 import 'widgets/quick_record_sheet.dart';
 
@@ -38,10 +38,7 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const _tabBarHeight = 64.0;
   static const _tabBarSide = 16.0;
-  static const _tabBarFloat = 10.0;
-  static const _tabBarSafeOverlap = 8.0;
 
   int _index = 0;
   bool _capturing = false;
@@ -368,9 +365,8 @@ class _AppShellState extends ConsumerState<AppShell>
     final pendingCount = ref.watch(draftsProvider).asData?.value.length ?? 0;
     final modelReady = ref.watch(modelSettingsProvider).asData?.value.isReady == true;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final tabBarBottom = bottomInset <= 0
-        ? _tabBarFloat
-        : math.max(_tabBarFloat, bottomInset - _tabBarSafeOverlap);
+    final tabBarBottom = FloatingTabBarLayout.bottomInset(bottomInset);
+    final tabBarHeight = FloatingTabBarLayout.height;
     final pages = [
       HomePage(
         pendingCount: pendingCount,
@@ -432,7 +428,7 @@ class _AppShellState extends ConsumerState<AppShell>
                     child: _AppTabBar(
                       index: _index,
                       pendingCount: pendingCount,
-                      height: _tabBarHeight,
+                      height: tabBarHeight,
                       menuOpen: _menuOpen,
                       capturing: _capturing,
                       onSelect: _selectTab,
@@ -444,7 +440,8 @@ class _AppShellState extends ConsumerState<AppShell>
                   Positioned(
                     left: 16,
                     right: 16,
-                    bottom: tabBarBottom + _tabBarHeight + 12,
+                    bottom:
+                        tabBarBottom + tabBarHeight + FloatingTabBarLayout.floatingGap,
                     child: QuickRecordMenu(
                       animation: _menuController,
                       onRecord: _chooseRecord,

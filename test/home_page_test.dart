@@ -426,58 +426,51 @@ void main() {
     },
   );
 
-  testWidgets(
-    'month pull stops at the earliest month and never opens a future month',
-    (tester) async {
-      final repo = await seededRepo();
-      await pumpHome(tester, repo);
-      final now = DateTime.now();
+  testWidgets('month pull never opens a future month, with no earliest month', (
+    tester,
+  ) async {
+    // 往前没有下限：原来写死的 2020 年已经放开。
+    final repo = await seededRepo();
+    await pumpHome(tester, repo);
+    final now = DateTime.now();
 
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(HomePage)),
-      );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomePage)),
+    );
 
-      expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
-      final futureGesture = await tester.startGesture(
-        tester.getCenter(find.byType(ListView)),
-      );
-      await futureGesture.moveBy(const Offset(0, 120));
-      await tester.pump();
-      expect(find.text('已经是最新月份'), findsOneWidget);
-      await futureGesture.up();
-      await tester.pumpAndSettle();
-      expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
+    expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
+    final futureGesture = await tester.startGesture(
+      tester.getCenter(find.byType(ListView)),
+    );
+    await futureGesture.moveBy(const Offset(0, 120));
+    await tester.pump();
+    expect(find.text('已经是最新月份'), findsOneWidget);
+    await futureGesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
 
-      container
-          .read(selectedMonthProvider.notifier)
-          .setMonth(DateTime(2020, 1));
-      await tester.pumpAndSettle();
-      expect(find.text('2020年1月'), findsOneWidget);
+    // 比 2020 还早很多年的月份也能翻到，并且还能继续往前翻。
+    container.read(selectedMonthProvider.notifier).setMonth(DateTime(1998, 3));
+    await tester.pumpAndSettle();
+    expect(find.text('1998年3月'), findsOneWidget);
 
-      final earliestGesture = await tester.startGesture(
-        tester.getCenter(find.text('这个月还没有账')),
-      );
-      await earliestGesture.moveBy(const Offset(0, -120));
-      await tester.pump();
-      expect(find.text('已经是最早月份'), findsOneWidget);
-      await earliestGesture.up();
-      await tester.pumpAndSettle();
-      expect(find.text('2020年1月'), findsOneWidget);
+    final earliestGesture = await tester.startGesture(
+      tester.getCenter(find.text('这个月还没有账')),
+    );
+    await earliestGesture.moveBy(const Offset(0, -120));
+    await tester.pump();
+    expect(find.text('松开可查看上个月'), findsOneWidget);
+    await earliestGesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('1998年2月'), findsOneWidget);
 
-      container
-          .read(selectedMonthProvider.notifier)
-          .setMonth(DateTime(now.year, now.month + 1));
-      await tester.pumpAndSettle();
-      expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
-
-      container
-          .read(selectedMonthProvider.notifier)
-          .setMonth(DateTime(2019, 12));
-      await tester.pumpAndSettle();
-      expect(find.text('2020年1月'), findsOneWidget);
-      expect(find.text('2019年12月'), findsNothing);
-    },
-  );
+    // 下个月还没到，不会打开。
+    container
+        .read(selectedMonthProvider.notifier)
+        .setMonth(DateTime(now.year, now.month + 1));
+    await tester.pumpAndSettle();
+    expect(find.text('${now.year}年${now.month}月'), findsOneWidget);
+  });
 
   testWidgets('switching month does not keep the previous month totals', (
     tester,

@@ -7,6 +7,7 @@ import '../../app/theme/app_theme.dart';
 import '../../app/theme/app_type.dart';
 import '../../app/widgets/app_overlays.dart';
 import '../../app/widgets/app_widgets.dart';
+import '../../app/widgets/floating_tab_bar_layout.dart';
 import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
 import '../../core/money/privacy_money.dart';
@@ -241,6 +242,12 @@ class _HomePageState extends ConsumerState<HomePage>
                                             await showMonthPickerSheet(
                                               context,
                                               month,
+                                              // 只列出有账目的年份和今年。
+                                              years: pickerYears(
+                                                ref.watch(ledgerYearsProvider),
+                                                month.year,
+                                              ),
+                                              now: ref.watch(clockProvider).now(),
                                             );
                                         if (picked != null) {
                                           ref
@@ -445,7 +452,9 @@ class _HomePageState extends ConsumerState<HomePage>
             if (_selection.active)
               Padding(
                 padding: EdgeInsets.only(
-                  bottom: MediaQuery.paddingOf(context).bottom + 84,
+                  bottom: FloatingTabBarLayout.aboveInset(
+                    MediaQuery.paddingOf(context).bottom,
+                  ),
                 ),
                 child: LedgerSelectionBar(
                   selectedCount: _selection.count,
@@ -947,12 +956,12 @@ class _HomeMonthBodyState extends ConsumerState<_HomeMonthBody> {
     final previousMonth = DateTime(widget.month.year, widget.month.month - 1);
     final nextMonth = DateTime(widget.month.year, widget.month.month + 1);
     final selected = DateTime(widget.month.year, widget.month.month);
-    final canGoPrevious = !clampSelectableMonth(
-      previousMonth,
-    ).isAtSameMomentAs(selected);
-    final canGoNext = !clampSelectableMonth(
-      nextMonth,
-    ).isAtSameMomentAs(selected);
+    // 往前没有下限（空月份有自己的空状态），最晚到本月。
+    final now = ref.watch(clockProvider).now();
+    final canGoPrevious = !clampSelectableMonth(previousMonth, now: now)
+        .isAtSameMomentAs(selected);
+    final canGoNext = !clampSelectableMonth(nextMonth, now: now)
+        .isAtSameMomentAs(selected);
     final reachedEnd =
         monthItems.isEmpty || widget.visibleCount >= monthItems.length;
     final header = _buildHeader();
@@ -967,7 +976,9 @@ class _HomeMonthBodyState extends ConsumerState<_HomeMonthBody> {
           20,
           0,
           20,
-          MediaQuery.paddingOf(context).bottom + 108,
+          FloatingTabBarLayout.contentInset(
+            MediaQuery.paddingOf(context).bottom,
+          ),
         ),
         children: [
           header,
@@ -986,7 +997,9 @@ class _HomeMonthBodyState extends ConsumerState<_HomeMonthBody> {
           20,
           0,
           20,
-          MediaQuery.paddingOf(context).bottom + 108,
+          FloatingTabBarLayout.contentInset(
+            MediaQuery.paddingOf(context).bottom,
+          ),
         ),
         children: [header, const SkeletonList()],
       );
@@ -999,7 +1012,9 @@ class _HomeMonthBodyState extends ConsumerState<_HomeMonthBody> {
           20,
           0,
           20,
-          MediaQuery.paddingOf(context).bottom + 108,
+          FloatingTabBarLayout.contentInset(
+            MediaQuery.paddingOf(context).bottom,
+          ),
         ),
         children: [
           header,
@@ -1542,7 +1557,9 @@ class _HomeMonthPullState extends State<_HomeMonthPull>
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: MediaQuery.paddingOf(context).bottom + 108,
+                    bottom: FloatingTabBarLayout.contentInset(
+                      MediaQuery.paddingOf(context).bottom,
+                    ),
                     height: _bottomDrag,
                     child: _MonthPullHint(
                       label: _bottomLabel,
@@ -1672,7 +1689,9 @@ class _TransactionList extends StatelessWidget {
           20,
           8,
           20,
-          MediaQuery.paddingOf(context).bottom + 108,
+          FloatingTabBarLayout.contentInset(
+            MediaQuery.paddingOf(context).bottom,
+          ),
         ),
         itemCount: groups.length + 2,
         itemBuilder: (context, index) {

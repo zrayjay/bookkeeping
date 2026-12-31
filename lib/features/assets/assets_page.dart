@@ -7,6 +7,7 @@ import '../../app/theme/app_overlay_colors.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/app_type.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/floating_tab_bar_layout.dart';
 import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
 import '../../core/money/privacy_money.dart';
@@ -103,7 +104,9 @@ class AssetsPage extends ConsumerWidget {
               20,
               16,
               20,
-              MediaQuery.paddingOf(context).bottom + 124,
+              FloatingTabBarLayout.contentInset(
+                MediaQuery.paddingOf(context).bottom,
+              ),
             ),
             children: [
               Row(

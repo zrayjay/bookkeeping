@@ -190,13 +190,14 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
   ) {
     if (!transactions.hasValue) return const [];
     final session = LedgerQuerySession(initialQuery: _query);
-    final invalid = session.validate(DateTime.now());
+    final now = ref.read(clockProvider).now();
+    final invalid = session.validate(now);
     if (invalid != null) return const [];
     return session
         .apply(
           transactions: transactions.requireValue,
           categories: categories.value ?? const <Category>[],
-          now: DateTime.now(),
+          now: now,
         )
         .items;
   }
@@ -217,12 +218,13 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
     }
 
     final session = LedgerQuerySession(initialQuery: _query);
-    final invalid = session.validate(DateTime.now());
+    final now = ref.read(clockProvider).now();
+    final invalid = session.validate(now);
     final result = invalid == null
         ? session.apply(
             transactions: transactions.requireValue,
             categories: categories.value ?? const [],
-            now: DateTime.now(),
+            now: now,
           )
         : null;
     if (result != null) {
@@ -313,9 +315,13 @@ class _LedgerManagePageState extends ConsumerState<LedgerManagePage> {
   }
 
   Future<void> _pickCustomRange() async {
-    final now = DateTime.now();
-    final first = DateTime(transactionQueryEarliest, 1, 1);
+    final now = ref.read(clockProvider).now();
     final last = DateTime(now.year, now.month, now.day);
+    // 最早从第一笔账所在的月份起；还没有账时，从滚轮的起点起。
+    final earliest = ref.read(earliestMonthProvider);
+    final first = earliest == null
+        ? pickerFirstDate
+        : DateTime(earliest.year, earliest.month);
     final picked = await showDateRangePickerSheet(
       context,
       from: _session.query.from ?? last,

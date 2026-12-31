@@ -5,6 +5,7 @@ import '../../app/di/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/app_type.dart';
 import '../../app/widgets/app_overlays.dart';
+import '../../app/widgets/app_widgets.dart' show pickerYears;
 import '../../app/widgets/glass_segmented_tabs.dart';
 import '../../app/widgets/privacy_toggle_button.dart';
 import '../../core/money/money.dart';
@@ -78,7 +79,7 @@ class _BillsPageState extends ConsumerState<BillsPage> {
                 if (_scope == _BillScope.month) ...[
                   _YearPicker(
                     year: selectedMonth.year,
-                    years: _pickerYears(
+                    years: pickerYears(
                       annual.requireValue.years.map((item) => item.year),
                       selectedMonth.year,
                     ),
@@ -152,12 +153,6 @@ class _BillsPageState extends ConsumerState<BillsPage> {
       ),
     );
   }
-}
-
-List<int> _pickerYears(Iterable<int> visibleYears, int selectedYear) {
-  final years = visibleYears.toSet();
-  years.add(selectedYear);
-  return years.toList()..sort((a, b) => b.compareTo(a));
 }
 
 class _YearPicker extends StatelessWidget {

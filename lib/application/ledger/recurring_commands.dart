@@ -9,7 +9,6 @@ import '../../core/time/local_time.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
 import '../../domain/ledger/entities/recurring_rule.dart';
-import '../../domain/ledger/entities/transaction_query.dart';
 import '../../domain/ledger/repositories/ledger_repository.dart';
 import '../../domain/ledger/repositories/recurring_rule_repository.dart';
 import '../../domain/ledger/services/recurring_schedule_policy.dart';
@@ -81,9 +80,7 @@ class SaveRecurringRule {
     if (command.interval < 1 || command.interval > 30) {
       return const Failure(AppFailure(FailureCode.invalidEntry, '周期间隔需要在 1 到 30 之间'));
     }
-    if (_schedule.dateOnly(command.startAt).isBefore(DateTime(transactionQueryEarliest, 1, 1))) {
-      return const Failure(AppFailure(FailureCode.invalidEntry, '开始日期不能早于 2020 年'));
-    }
+    // 开始日期没有下限：可以从以前任何一天开始，错过的期数补记时封顶 36 期。
     if (command.type == TransactionType.transfer &&
         (command.counterAccountId == null || command.counterAccountId == command.accountId)) {
       return const Failure(AppFailure(FailureCode.invalidEntry, '转账需要选择不同的转入方式'));

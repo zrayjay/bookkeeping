@@ -20,9 +20,7 @@ import '../settings/accounts_page.dart';
 import '../settings/category_budgets_page.dart';
 
 class AssetsPage extends ConsumerWidget {
-  const AssetsPage({super.key, this.onOpenMonth});
-
-  final ValueChanged<DateTime>? onOpenMonth;
+  const AssetsPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -183,12 +181,7 @@ class AssetsPage extends ConsumerWidget {
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => BillsPage(
-                        onOpenMonth: (month) {
-                          Navigator.of(context).pop();
-                          onOpenMonth?.call(month);
-                        },
-                      ),
+                      builder: (_) => const BillsPage(),
                     ),
                   );
                 },

@@ -12,13 +12,12 @@ import '../../core/money/money.dart';
 import '../../core/money/privacy_money.dart';
 import '../../core/widgets/loading/app_loading.dart';
 import '../../domain/ledger/entities/period_bill.dart';
+import 'monthly_report_page.dart';
 
 enum _BillScope { month, year }
 
 class BillsPage extends ConsumerStatefulWidget {
-  const BillsPage({super.key, this.onOpenMonth});
-
-  final ValueChanged<DateTime>? onOpenMonth;
+  const BillsPage({super.key});
 
   @override
   ConsumerState<BillsPage> createState() => _BillsPageState();
@@ -127,14 +126,14 @@ class _BillsPageState extends ConsumerState<BillsPage> {
                       summary: monthly.requireValue,
                       hideAmounts: hideAmounts,
                       onOpenMonth: (month) {
-                        final selected = DateTime(
-                          monthly.requireValue.year,
-                          month,
+                        // 点月份进入这个月的账单详情。
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => MonthlyReportPage(
+                              month: DateTime(monthly.requireValue.year, month),
+                            ),
+                          ),
                         );
-                        ref
-                            .read(selectedMonthProvider.notifier)
-                            .setMonth(selected);
-                        widget.onOpenMonth?.call(selected);
                       },
                     )
                   : _AnnualBillsView(

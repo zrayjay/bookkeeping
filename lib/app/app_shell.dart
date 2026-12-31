@@ -390,12 +390,7 @@ class _AppShellState extends ConsumerState<AppShell>
           setState(() => _index = 0);
         },
       ),
-      AssetsPage(
-        onOpenMonth: (month) {
-          ref.read(selectedMonthProvider.notifier).setMonth(month);
-          setState(() => _index = 0);
-        },
-      ),
+      const AssetsPage(),
       const SettingsPage(),
     ];
 

@@ -56,7 +56,6 @@ void main() {
     required InMemoryLedgerRepository repo,
     Size size = const Size(1080, 2400),
     double devicePixelRatio = 3,
-    ValueChanged<DateTime>? onOpenMonth,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = devicePixelRatio;
@@ -75,7 +74,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
-          home: BillsPage(onOpenMonth: onOpenMonth),
+          home: const BillsPage(),
         ),
       ),
     );
@@ -84,8 +83,7 @@ void main() {
 
   testWidgets('bills page shows monthly bills by default', (tester) async {
     final repo = await seedRepo();
-    DateTime? opened;
-    await pumpBills(tester, repo: repo, onOpenMonth: (month) => opened = month);
+    await pumpBills(tester, repo: repo);
 
     expect(find.text('账单'), findsOneWidget);
     expect(find.text('年度账单'), findsNothing);
@@ -111,7 +109,32 @@ void main() {
     await tester.scrollUntilVisible(find.text('12月'), -240);
     await tester.tap(find.text('12月'));
     await tester.pumpAndSettle();
-    expect(opened, DateTime(2026, 12));
+    // 点月份进入这个月的账单详情，不再跳回首页。
+    expect(find.text('2026年12月账单'), findsOneWidget);
+    expect(find.text('本月结余'), findsOneWidget);
+  });
+
+  testWidgets('tapping a month opens that month report', (tester) async {
+    final repo = await seedRepo();
+    await pumpBills(tester, repo: repo);
+
+    await tester.tap(find.text('11月'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2026年11月账单'), findsOneWidget);
+    expect(find.text('2026年12月账单'), findsNothing);
+    final balance = tester.widget<Text>(
+      find.byKey(const Key('report-balance')),
+    );
+    expect(balance.data, '100.00');
+
+    // 返回后账单页还在原来的年份和范围。
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('2026年11月账单'), findsNothing);
+    expect(find.text('账单'), findsOneWidget);
+    expect(find.text('2026年'), findsOneWidget);
+    expect(find.text('月账单'), findsOneWidget);
   });
 
   testWidgets('bills page can switch to annual bills and open a year', (

@@ -52,7 +52,9 @@ import '../../domain/ledger/entities/category.dart';
 import '../../domain/ledger/entities/ledger_enums.dart';
 import '../../domain/ledger/entities/ledger_summary.dart';
 import '../../domain/ledger/entities/ledger_transaction.dart';
+import '../../domain/ledger/entities/monthly_report.dart';
 import '../../domain/ledger/entities/period_bill.dart';
+import '../../domain/ledger/services/monthly_report_calculator.dart';
 import '../../domain/ledger/services/period_bill_calculator.dart';
 import '../../domain/ledger/import/import_file_picker.dart';
 import '../../domain/capture/ports/incoming_capture_source.dart';
@@ -916,6 +918,21 @@ final annualBillsProvider = FutureProvider<AnnualBillSummary>((ref) async {
   final repo = ref.watch(ledgerRepositoryProvider);
   await repo.ensureSeeded();
   return ref.watch(queryLedgerProvider).annualBills();
+});
+
+/// 某个月的月账单详情。
+///
+/// 数据直接取已经加载好的流水和分类，换月不用再读一遍账本。
+final monthlyReportProvider =
+    Provider.autoDispose.family<MonthlyReport, DateTime>((ref, month) {
+  final transactions = ref.watch(transactionsProvider).value ?? const [];
+  final categories = ref.watch(categoriesProvider).value ?? const [];
+  return const MonthlyReportCalculator().report(
+    transactions: transactions,
+    categories: categories,
+    month: month,
+    now: ref.watch(clockProvider).now(),
+  );
 });
 
 final draftsProvider = FutureProvider<List<CaptureDraft>>((ref) async {

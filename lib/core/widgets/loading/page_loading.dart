@@ -191,6 +191,75 @@ class BillsPageSkeleton extends StatelessWidget {
   }
 }
 
+/// 月账单详情页的骨架：最上面是概览卡片，下面是各板块。
+class MonthlyReportPageSkeleton extends StatelessWidget {
+  const MonthlyReportPageSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = LoadingTheme.of(context);
+    return PageLoading(
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        children: [
+          Container(
+            height: 236,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: theme.surface,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBone(width: 60, height: 12),
+                SizedBox(height: 8),
+                SkeletonBone(width: 160, height: 24, radius: 8),
+                SizedBox(height: 22),
+                SkeletonBone(height: 8, radius: 4),
+                SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(child: SkeletonBone(height: 40)),
+                    SizedBox(width: 16),
+                    Expanded(child: SkeletonBone(height: 40)),
+                  ],
+                ),
+                SizedBox(height: 8),
+                SkeletonBone(height: 1, radius: 0),
+                SizedBox(height: 16),
+                SkeletonBone(height: 14),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          const SkeletonList(itemCount: 3, padding: EdgeInsets.zero),
+        ],
+      ),
+    );
+  }
+}
+
+/// 支出排行页的骨架：一行行的账单。
+class ExpenseRankingPageSkeleton extends StatelessWidget {
+  const ExpenseRankingPageSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return PageLoading(
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        children: const [
+          SizedBox(height: 4),
+          SkeletonList(itemCount: 6, padding: EdgeInsets.zero),
+        ],
+      ),
+    );
+  }
+}
+
 class FormPageSkeleton extends StatelessWidget {
   const FormPageSkeleton({super.key});
 

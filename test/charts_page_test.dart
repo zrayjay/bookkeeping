@@ -21,7 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 Future<void> _tapChartPoint(WidgetTester tester, int index) async {
   final chart = find.byKey(const Key('charts-trend-chart'));
   final rect = tester.getRect(chart);
-  // 与 _YouthLinePainter 里的边距保持一致。
+  // 与 TrendLinePainter 里的边距保持一致。
   const left = 42.0;
   const right = 8.0;
   final plotWidth = rect.width - left - right;
